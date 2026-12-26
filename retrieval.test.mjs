@@ -216,3 +216,23 @@ test('a separate previous-series lookup skips the latest release', async () => {
     assert.equal(results[0].date, year + '-01-01')
   }
 })
+test('a first-hand trial outranks popular lists for a request for measured results', async () => {
+  const index = [
+    {
+      url: 'https://example.org/roundup',
+      title: 'Best job queues',
+      content: 'Real test of 10,000 small jobs on one server. Top 5 lists.',
+    },
+    {
+      url: 'https://example.org/trial',
+      title: 'I ran three job queues',
+      content: 'On one server, 10,000 small jobs took 41 seconds.',
+    },
+  ]
+  const run = createEngine({ index })
+  const { results } = await run('/find', {
+    contract,
+    query: 'job queues for 10,000 small jobs on one server real test',
+  })
+  assert.equal(results[0].url, index[1].url)
+})

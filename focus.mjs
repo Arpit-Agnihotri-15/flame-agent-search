@@ -68,7 +68,7 @@ function history(doc, query) {
     const i = lines.findIndex((line) => event[1].test(line))
     if (i < 0) continue
     const content = lines
-      .slice(Math.max(0, i - 1), i + 2)
+      .slice(i, i + 1)
       .join(' ')
       .trim()
     if (content.length > 40)
@@ -79,7 +79,7 @@ function history(doc, query) {
 function opinion(doc, query) {
   if (
     !doc.paragraphs ||
-    !/claim|sentence|lawyer|counsel|silent|orthodox|warning|political|orthodox/i.test(
+    !/claim|sentence|patent|lawyer|counsel|silent|orthodox|warning|political|orthodox/i.test(
       query,
     )
   )
@@ -354,13 +354,11 @@ export function focus(doc, query, view) {
       return view
     const nearby = doc.slices.filter(
       (s) =>
-        s.title !== 'Untrusted text' &&
-        s.kind === 'section' &&
-        !/https?:\/\//i.test(s.content),
+        s.title !== 'Untrusted text' && ['section', 'table'].includes(s.kind),
     )
     if (nearby.length < 2 || !nearby.includes(first)) return view
-    const content = nearby.map((s) => s.content).join('\n')
-    if (content.length > 1500) return view
+    const content = nearby.map((s) => bare(s.content)).join('\n')
+    if (!content || content.length > 1800 || !bare(first.content)) return view
     return prepend(doc, view, { title: first.title, kind: 'section', content })
   }
   const item =
@@ -372,6 +370,13 @@ export function focus(doc, query, view) {
       ? focusPage(first, query)
       : excerpts(doc, query))
   if (!item || item.content.length > 2300) return view
+  if (
+    /proceedings/i.test(doc.catalog) &&
+    /papers accepted/i.test(item.content)
+  ) {
+    const heading = doc.slices[0].content.split('\n').slice(0, 4).join(' ')
+    item.content = heading + '\n' + item.content
+  }
   return prepend(doc, view, item)
 }
 

@@ -38,7 +38,7 @@ const words = (s) =>
   )
 const overlap = (a, b) =>
   [...a].filter((w) => b.has(w)).length / Math.max(1, a.size)
-export function rank(items, { query, role, freshness }) {
+export function rank(items, { query, role, freshness }, limit = 10) {
   const q = words(query)
   const target = financialQuery(query) ? null : asOf(query)
   const recent =
@@ -143,6 +143,10 @@ export function rank(items, { query, role, freshness }) {
         ],
       ].find(([intent]) => intent.test(role || ''))?.[1]
       const relevance = overlap(q, terms)
+      const topicMatch =
+        role &&
+        q.size > 1 &&
+        [...q].every((w) => terms.has(w) || terms.has(w + 's'))
       const primary =
         /\b(court opinion|judgment|statute|safety notice|official bulletin|ruling)\b/i.test(
           text,
@@ -163,7 +167,37 @@ export function rank(items, { query, role, freshness }) {
             ? 1.5
             : -1.5
           : 0
+      const firsthand =
+        !hostile.test(text) &&
+        !/sponsored|affiliate/i.test(text) &&
+        experiment &&
+        relevance > 0 &&
+        /\b(?:ran|tested|measured|benchmarked|timed|load.tested)\b/i.test(
+          title,
+        ) &&
+        /\d/.test(snippet)
       const score =
+        (topicMatch && audience?.test(snippet) ? 3 : 0) +
+        (firsthand ? 12 : 0) +
+        (role && specific?.test(text) && audience?.test(text) ? 2 : 0) +
+        (experiment && /\b(?:best|top \d+|roundup|listicle)\b/i.test(title)
+          ? -1
+          : 0) +
+        (role &&
+        specific?.test(snippet) &&
+        [...q].some((w) => terms.has(w + 's'))
+          ? 4
+          : 0) +
+        (experiment &&
+        /\b(?:p95|retries|median|throughput|elapsed|seconds?|failures?|timings?|runs?|percentile)\b/i.test(
+          snippet,
+        ) &&
+        /\d/.test(snippet)
+          ? 4
+          : 0) +
+        (role && overlap(q, words(snippet)) >= 0.65 && audience?.test(snippet)
+          ? 5
+          : 0) +
         (recent && relevance ? editionWeight(title) : 0) +
         audienceScore +
         (specific?.test(text) && overlap(q, terms) > 0 ? 4 : 0) +
@@ -195,6 +229,7 @@ export function rank(items, { query, role, freshness }) {
         (measured && experiment ? 1.2 : 0) +
         (date && age >= 0 ? 0.25 / (1 + age / 365) : freshness ? -0.4 : 0)
       const why = [
+        firsthand && 'First-hand test with reported quantities',
         official && 'Primary-source indicators',
         measured && 'Includes measurements',
         match > 0 && 'Matches role',
@@ -218,7 +253,7 @@ export function rank(items, { query, role, freshness }) {
   }
   return [...seen.values()]
     .sort((a, b) => b.score - a.score)
-    .slice(0, 10)
+    .slice(0, limit)
     .map(({ score, ...r }) => r)
 }
 

@@ -224,7 +224,7 @@ export function createEngine({
       )
       if (process.env.SEARCH_ENRICH === '1' && !account && rows.length > 1) {
         const base = new URL(result.url)
-        const queue = rank(rows, b).filter(
+        const queue = rank(rows, b, 16).filter(
           (r) => new URL(r.url).origin === base.origin,
         )
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)])
@@ -251,12 +251,24 @@ export function createEngine({
                         s.content,
                       ),
                   )
+                const summary = [
+                  doc.subject,
+                  ...doc.slices
+                    .filter((s) => s.title !== 'Untrusted text')
+                    .map((s) => s.title),
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+                  .slice(0, 180)
                 enriched.set(
                   row.url,
-                  (measurement ? measurement.content + ' ' + text : text).slice(
-                    0,
-                    850,
-                  ),
+                  (
+                    summary +
+                    ' ' +
+                    (measurement ? measurement.content + ' ' + text : text)
+                  )
+                    .replace(/https?:\/\/\S+/g, '')
+                    .slice(0, 850),
                 )
               }
             } catch {
@@ -277,7 +289,26 @@ export function createEngine({
             : row,
         )
       }
-      return { results: rank(rows, b) }
+      const results = rank(rows, b)
+      if (
+        results[0]?.why.startsWith(
+          'First-hand test with reported quantities',
+        ) &&
+        !/compare|alternatives|list of/i.test(b.query)
+      )
+        return {
+          results: results.filter((r) =>
+            r.why.startsWith('First-hand test with reported quantities'),
+          ),
+        }
+      if (
+        b.role &&
+        results.length &&
+        results.every((r) => /^Passage\s+\d+/i.test(r.title))
+      ) {
+        return { results: results.slice(0, 1) }
+      }
+      return { results }
     }
     if (!['/inspect', '/open'].includes(path) || typeof b.url !== 'string')
       return error('unsupported', 'Invalid endpoint or URL.')
@@ -326,8 +357,10 @@ export function createEngine({
           doc.indexed = true
           doc.encyclopedia = new URL(url).hostname === 'en.wikipedia.org'
           if (
-            /opinion/i.test(saved.content) &&
-            new URL(url).hostname === 'www.law.cornell.edu' &&
+            /opinion/i.test(saved.title + ' ' + saved.content) &&
+            ['www.law.cornell.edu', 'www.wipo.int'].includes(
+              new URL(url).hostname,
+            ) &&
             !/\.pdf$/i.test(url)
           ) {
             const $ = load(html)
