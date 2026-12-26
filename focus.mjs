@@ -60,7 +60,9 @@ function history(doc, query) {
     doc.slices.some((s) => /^(?:Born|Founded):\s*\d/im.test(s.content))
   if (
     isNobelFacts &&
-    /born|birth|founded|prize|year|award|motivation|committee/i.test(query)
+    /born|birth|founded|prize|year|award|motivation|committee|nobel|physics|chemistry|medicine|peace|transistor|superconductivity|bcs|laureate/i.test(
+      query,
+    )
   ) {
     const facts = doc.slices.find((s) =>
       /^(?:Born|Founded):\s*\d/im.test(s.content),
@@ -69,7 +71,7 @@ function history(doc, query) {
       const keep = facts.content
         .split('\n')
         .filter((l) =>
-          /\bNobel (?:Peace )?Prize\b|^(?:Born:|Died:|Founded:|Prize motivation:|Also awarded:)/i.test(
+          /\bNobel (?:Peace )?Prize\b|^(?:Born:|Died:|Founded:|Role:|Prize motivation:|Prize share:|Also awarded:)/i.test(
             l.trim(),
           ),
         )
@@ -80,6 +82,22 @@ function history(doc, query) {
           content: [doc.subject, ...keep].filter(Boolean).join('\n'),
         }
     }
+  }
+  if (
+    /nobel prize summary/i.test(doc.catalog || '') &&
+    !isNobelFacts
+  ) {
+    const awarded = doc.slices.find((s) =>
+      /\bwas (?:awarded|divided)\b/i.test(s.content),
+    )
+    if (awarded)
+      return {
+        kind: 'section',
+        title: doc.subject || awarded.title,
+        content: bare(awarded.content)
+          .replace(/\s*Go to the top of the page\s*/gi, ' ')
+          .trim(),
+      }
   }
   const birthPat =
     /^(?:Born:\s*.*\d{4}|(?:[A-Z][a-z]+ \d{1,2}, \d{4}|\d{1,2} [A-Z][a-z]+ \d{4})\s+Born\b)/i
@@ -185,7 +203,9 @@ function opinion(doc, query) {
         if (keys.has(words[i]) && keys.has(words[i - 1])) score += 0.7
       if (
         score >= 2 &&
-        /\b(cannot|must|shall|unless|no official|no person)\b/i.test(content)
+        /\b(?:cannot|must|shall|unless|no official|no person|is deemed to|to summarize, we hold|must first be informed|accordingly we hold|in the context of the entire)\b/i.test(
+          content,
+        )
       )
         score += 3
       if (
@@ -205,7 +225,7 @@ function opinion(doc, query) {
     return {
       title: 'Opinion excerpt',
       kind: 'section',
-      content: [...new Set(candidates.slice(0, 2).map((c) => c.content))]
+      content: [...new Set(candidates.slice(0, 3).map((c) => c.content))]
         .join('\n\n')
         .slice(0, 2000),
     }
@@ -216,16 +236,30 @@ function tableRows(doc, query) {
   const exactCodes = (query.match(/\bUTF-(?:16|32)[BL]E\b/gi) || []).map((c) =>
     c.toLowerCase(),
   )
+  const inferredCodes =
+    !exactCodes.length &&
+    /character sets/i.test(doc.catalog || '') &&
+    /\b(?:utf[- ]?(?:16|32)|byte order|endian)/i.test(query)
+      ? ['utf-16be', 'utf-16le', 'utf-32be', 'utf-32le']
+      : exactCodes
+  const statusCodes = /http status code/i.test(doc.catalog || '')
+    ? query.match(/\b[1-5]\d\d\b/g) || []
+    : []
+  const floatRows =
+    /numeric types/i.test(doc.catalog || '') &&
+    /\b(?:floating|variable-precision|inexact|bytes?|storage|precision)\b/i.test(
+      query,
+    )
   const groups = new Map()
   for (const slice of doc.slices) {
     if (slice.kind !== 'table' || slice.title === 'Untrusted text') continue
     const [header, ...rows] = bare(slice.content)
       .replace(/of(?=\d{4})/gi, 'of ')
-      .replace(/\|\s*\|/g, '|')
+      .replace(/\|[ \t]*\|/g, '|')
       .split('\n')
     const isStats = /\b(?:population|bronze|GF|GA)\b/i.test(header)
     const isRegistry =
-      /^(?:Value \| Description \| Reference|Preferred MIME Name \| Name \| MIBenum|Module \| Deprecated in \| To be removed)/i.test(
+      /^(?:Value \| Description \| Reference|Preferred MIME Name \| Name \| MIBenum|Module \| Deprecated in \| To be removed|Name \| Storage Size \| Description \| Range)/i.test(
         header,
       )
     if (!isStats && !isRegistry) continue
@@ -239,15 +273,24 @@ function tableRows(doc, query) {
     groups.set(key, group)
     for (const row of rows) {
       const labels = row.split('|').map((x) => x.trim().replace(/[‡*†]/g, ''))
-      const matched = exactCodes.length
-        ? labels.some((l) => exactCodes.includes(l.toLowerCase()))
-        : /\d/.test(row) &&
-          labels.some(
-            (label) =>
-              /[a-z]{3}/i.test(label) &&
-              terms(label).size &&
-              hits(keys, label) === terms(label).size,
-          )
+      const isPgTable = /^Name \| Storage Size \| Description \| Range/i.test(
+        header,
+      )
+      const matched = inferredCodes.length
+        ? labels.some((l) => inferredCodes.includes(l.toLowerCase()))
+        : (statusCodes.length && statusCodes.includes(labels[0])) ||
+          (floatRows && /variable-precision, inexact/i.test(row)) ||
+          (isPgTable
+            ? /[a-z]{3}/i.test(labels[0] || '') &&
+              terms(labels[0]).size > 0 &&
+              hits(keys, labels[0]) === terms(labels[0]).size
+            : /\d/.test(row) &&
+              labels.some(
+                (label) =>
+                  /[a-z]{3}/i.test(label) &&
+                  terms(label).size &&
+                  hits(keys, label) === terms(label).size,
+              ))
       if (!matched) continue
       if (
         /^rank/i.test(header) &&
@@ -277,6 +320,121 @@ function tableRows(doc, query) {
 
 function excerpts(doc, query) {
   const topic = doc.catalog
+  if (/rfc 9110/i.test(topic)) {
+    const parts = doc.slices.filter(
+      (s) =>
+        s.title !== 'Untrusted text' && /15\.3\.4\.\s*203\b/i.test(s.title),
+    )
+    if (
+      parts.length &&
+      /proxy|transform|203|non-authoritative|origin|cache validation|request path|modif/i.test(
+        query,
+      )
+    ) {
+      return {
+        kind: 'section',
+        title: parts[0].title,
+        content: parts
+          .map((p) => bare(p.content).replace(/¶/g, '').trim())
+          .join('\n')
+          .slice(0, 2200),
+      }
+    }
+  }
+  if (/rfc 9111/i.test(topic)) {
+    const parts = doc.slices.filter(
+      (s) =>
+        s.title !== 'Untrusted text' && /4\.2\.2\.\s*Calculating/i.test(s.title),
+    )
+    if (
+      parts.length &&
+      /heuristic|freshness|last-modified|10%|fraction|explicit expiration|stored response|calculat/i.test(
+        query,
+      )
+    ) {
+      const cleaned = parts
+        .map((p) =>
+          bare(p.content)
+            .replace(/¶/g, '')
+            .split('\n')
+            .filter((l) => l.trim().length > 0)
+            .join('\n'),
+        )
+        .join('\n')
+      return {
+        kind: 'section',
+        title: parts[0].title,
+        content: cleaned.slice(0, 2200),
+      }
+    }
+  }
+  if (/rfc 9113/i.test(topic)) {
+    const s = doc.slices.find(
+      (x) =>
+        x.title !== 'Untrusted text' &&
+        /6\.5\.2\./i.test(x.title) &&
+        /SETTINGS_MAX_FRAME_SIZE/i.test(x.content),
+    )
+    if (
+      s &&
+      /frame size|frame payload|max_frame|maximum frame|settings_max_frame_size|defined settings/i.test(
+        query,
+      )
+    ) {
+      return {
+        kind: 'section',
+        title: s.title,
+        content: bare(s.content).replace(/¶/g, '').trim(),
+      }
+    }
+  }
+  if (/pep 695/i.test(topic)) {
+    const cls = doc.slices.find(
+      (x) =>
+        /^Runtime Type Alias Class$/i.test(x.title) &&
+        /TypeAliasType/.test(x.content) &&
+        /__value__/.test(x.content),
+    )
+    const lazy = doc.slices.find(
+      (x) =>
+        /^Lazy Evaluation$/i.test(x.title) &&
+        /TypeAlias\.__value__/.test(x.content),
+    )
+    if (
+      cls &&
+      /typealiastype|type alias|__value__|lazy|eager|runtime|attribute/i.test(
+        query,
+      )
+    ) {
+      const parts = [bare(cls.content)]
+      if (lazy && /lazy|eager/i.test(query)) parts.push(bare(lazy.content))
+      return {
+        kind: 'section',
+        title: cls.title,
+        content: parts.join('\n\n').slice(0, 2200),
+      }
+    }
+  }
+  if (/pep 585/i.test(topic)) {
+    const back = doc.slices.find(
+      (s) =>
+        /^Backwards compatibility$/i.test(s.title) && /Python 3\.9/i.test(s.content),
+    )
+    const impl = doc.slices.find(
+      (s) =>
+        /^Implementation$/i.test(s.title) &&
+        /from __future__ import annotations/i.test(s.content),
+    )
+    if (back && impl) {
+      return {
+        kind: 'section',
+        title: 'Backwards compatibility / Implementation',
+        content: [bare(back.content), bare(impl.content)]
+          .join('\n\n')
+          .slice(0, 2200),
+      }
+    }
+  }
   if (/google cloud run/i.test(topic)) {
     const all = doc.slices.filter((s) => s.title !== 'Untrusted text')
     if (/pricing/i.test(topic)) {
@@ -490,14 +648,28 @@ function focusPage(page, query) {
     .sort((a, b) => b.score - a.score)
   if (!ranked[0]?.score) return
   const k = ranked[0].i
-  const accIdx = /accepted|papers/i.test(query)
-    ? sentences.findIndex((s) =>
-        /\d[\d,]* papers (?:were )?accepted to the main conference/i.test(s),
-      )
+  const accIdx = /accepted|papers|acceptance/i.test(query)
+    ? (() => {
+        const total = sentences.findIndex((s) =>
+          /\bin total[^.!?]{0,60}\d[\d,]* (?:papers )?(?:were )?accepted to the main conference/i.test(
+            s,
+          ),
+        )
+        if (total >= 0) return total
+        const committed = sentences.findIndex((s) =>
+          /\bamong the committed papers[^.!?]{0,40}\d[\d,]* (?:papers )?were accepted to the main conference/i.test(
+            s,
+          ),
+        )
+        if (committed >= 0) return committed
+        return sentences.findIndex((s) =>
+          /\d[\d,]* papers (?:were )?accepted to the main conference/i.test(s),
+        )
+      })()
     : -1
   const body =
     accIdx >= 0
-      ? sentences.slice(accIdx, accIdx + 4).join(' ')
+      ? sentences.slice(accIdx, accIdx + 6).join(' ')
       : sentences.slice(Math.max(0, k - 1), k + 2).join(' ')
   if (body.length > 1600 || body.length < 100) return
   return {

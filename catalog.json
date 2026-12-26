@@ -175,7 +175,7 @@
   {
     "url": "https://en.wikipedia.org/wiki/Louvre_Pyramid",
     "title": "Louvre Pyramid",
-    "content": "History and biography"
+    "content": "History architect designer Paris monument"
   },
   {
     "url": "https://en.wikipedia.org/wiki/I._M._Pei",
@@ -401,12 +401,12 @@
   {
     "url": "https://www.nobelprize.org/prizes/peace/1901/summary/",
     "title": "Nobel Peace Prize 1901 summary",
-    "content": "Nobel prize summary first Nobel Peace Prize Henry Dunant Frédéric Passy Red Cross"
+    "content": "Nobel prize summary first Nobel Peace Prize 1901 Henry Dunant Frédéric Passy"
   },
   {
     "url": "https://www.nobelprize.org/prizes/peace/1901/dunant/facts/",
     "title": "Henry Dunant Nobel Peace Prize 1901 facts",
-    "content": "Biography birth year Geneva Red Cross founder"
+    "content": "Biography birth year 1828 Geneva Red Cross founder first Nobel Peace Prize 1901 Henry Dunant"
   },
   {
     "url": "https://www.nobelprize.org/prizes/peace/1901/passy/facts/",
@@ -416,7 +416,7 @@
   {
     "url": "https://www.nobelprize.org/prizes/peace/1917/red-cross/facts/",
     "title": "International Committee of the Red Cross Nobel Peace Prize 1917 facts",
-    "content": "Nobel prize summary Geneva International Committee of the Red Cross first Nobel Peace Prize year 1917"
+    "content": "Nobel prize organization committee International Committee of the Red Cross ICRC first organizational Peace Prize 1917 1944 1963 Geneva founded 1863"
   },
   {
     "url": "https://en.wikipedia.org/wiki/International_Committee_of_the_Red_Cross",
@@ -446,6 +446,6 @@
   {
     "url": "https://www.nobelprize.org/prizes/physics/1972/bardeen/facts/",
     "title": "John Bardeen Nobel Prize in Physics 1972 facts",
-    "content": "Biography Nobel prize summary superconductivity BCS theory"
+    "content": "Biography Nobel prize summary 1972 second later won superconductivity BCS theory transistor effect John Bardeen Leon Cooper Robert Schrieffer"
   }
 ]

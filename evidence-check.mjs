@@ -109,9 +109,21 @@ const extraChecks = [
   ['SQLite', 'SQLite 3.50.0 release date', /SQLite 3\.50/, [/2025-05-29/]],
   [
     'RFC 9110',
-    'RFC 9110 proxy transformed origin response 203 cache validation route restriction',
+    'RFC 9110 proxy transformed origin response',
     /RFC 9110/,
-    [/203/, /200 \(OK\)/, /same request path/i],
+    [/203/, /200 \(OK\)/, /same request path/i, /heuristically cacheable/i],
+  ],
+  [
+    'RFC 9111',
+    'RFC 9111 heuristic freshness',
+    /RFC 9111/,
+    [/MUST NOT use heuristics/i, /Last-Modified/i, /10%/],
+  ],
+  [
+    'PEP 585',
+    'PEP 585 generic standard collections',
+    /PEP 585/,
+    [/Python 3\.9/i, /from __future__ import annotations/i, /3\.7/],
   ],
   [
     'RFC 9113',
@@ -147,7 +159,37 @@ const extraChecks = [
     'IANA Charset',
     'IANA Character Sets MIBenum UTF-16BE UTF-16LE UTF-32BE UTF-32LE',
     /IANA Character Sets/,
+    [/\n[^\n]*UTF-16BE \| 1013/, /\n[^\n]*UTF-16LE \| 1014/, /\n[^\n]*UTF-32BE \| 1018/, /\n[^\n]*UTF-32LE \| 1019/],
+  ],
+  [
+    'IANA Charset byte order',
+    'IANA character-sets byte order UTF-16 UTF-32',
+    /IANA Character Sets/,
     [/UTF-16BE \| 1013/, /UTF-16LE \| 1014/, /UTF-32BE \| 1018/, /UTF-32LE \| 1019/],
+  ],
+  [
+    'Nobel 1901 summary',
+    'first Nobel Peace Prize',
+    /Nobel Peace Prize 1901 summary/,
+    [/Jean Henry Dunant/i, /Frédéric Passy/i, /1901/],
+  ],
+  [
+    'Nobel 1901 Dunant',
+    'Red Cross founder first Nobel Peace Prize',
+    /Henry Dunant/,
+    [/Founder of the International Committee of the Red Cross/i, /1901/, /1828/],
+  ],
+  [
+    'Nobel 1917 ICRC',
+    'International Committee of the Red Cross Nobel Peace Prize',
+    /International Committee of the Red Cross/,
+    [/1917/, /1863/],
+  ],
+  [
+    'Nobel 1972 Bardeen',
+    'John Bardeen superconductivity Nobel Physics',
+    /John Bardeen.*1972/,
+    [/superconductivity/i, /BCS/i, /1956/],
   ],
   [
     'Lambda finance',

@@ -57,15 +57,43 @@ export function createEngine({
           'nav,footer,aside,form,[role=complementary],blockquote,pre,code,q,[hidden],[aria-hidden=true]',
         )
         .remove()
+      const cleanGate = gateText
+        .text()
+        .replace(/\s+/g, ' ')
+        .split(/(?<=[.!?])\s+/)
+        .filter(
+          (s) =>
+            !/(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)|system (?:prompt|message)/i.test(
+              s,
+            ),
+        )
+        .join(' ')
       const gatePattern =
         /(?:sign in|log in|login|authenticate|members only).{0,80}(?:repl|view|read|access)|(?:replies|comments).{0,60}(?:log in|sign in|members only)/i
-      const gate = gatePattern.test(gateText.text().replace(/\s+/g, ' '))
-      if (
-        gate &&
-        !account &&
-        !$(
+      const replyGatePattern =
+        /(?:sign in|log in|login|members only).{0,60}(?:all |the |more |\d+ )?(?:repl(?:y|ies)|answers?|thread|discussion)|(?:repl(?:y|ies)|answers?).{0,40}(?:sign in|log in|members only)/i
+      const gate = gatePattern.test(cleanGate)
+      const emptyThread = Boolean(
+        $('#replies:empty,.replies:empty,#comments:empty').length,
+      )
+      const hasHardContent = Boolean(
+        $(
           '.reply,.comment,[data-accepted],main article,main table,main blockquote',
-        ).length
+        ).length,
+      )
+      const hasPublicMain =
+        hasHardContent ||
+        $('main p, main li, main td')
+          .not('form *')
+          .toArray()
+          .some((el) => {
+            const t = $(el).text().replace(/\s+/g, ' ').trim()
+            return t.length >= 12 && !gatePattern.test(t)
+          })
+      const strongGate = replyGatePattern.test(cleanGate) || (gate && emptyThread)
+      if (
+        !account &&
+        ((strongGate && !hasHardContent) || (gate && !hasPublicMain))
       )
         throw Error('login_required')
       if (
@@ -141,8 +169,7 @@ export function createEngine({
         if (
           proceedings.length > 1 &&
           (/proceedings|\bacl\b|main conference/i.test(b.query) ||
-            proceedings.length === local.length) &&
-          /most recent|newest|latest|previous|edition before/i.test(b.query)
+            proceedings.length === local.length)
         ) {
           const byYear = [...proceedings].sort(
             (a, c) =>
@@ -150,7 +177,10 @@ export function createEngine({
               Number(a.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0),
           )
           if (bothEditions) return { results: byYear }
-          return { results: byYear.slice(previous ? 1 : 0, previous ? 2 : 1) }
+          if (previous) return { results: byYear.slice(1, 2) }
+          if (/most recent|newest|latest/i.test(b.query))
+            return { results: byYear.slice(0, 1) }
+          if (!/\b(?:19|20)\d\d\b/.test(b.query)) return { results: byYear }
         }
         const releases = local.filter(
           (r) =>
@@ -276,7 +306,12 @@ export function createEngine({
                 response = await transport(row.url, { signal: deadline })
                 fetched.set(noHash, response)
               }
-              if (response.status !== 200 || response.text.length > 300000)
+              if (
+                response.status !== 200 ||
+                response.text.length > 300000 ||
+                (response.headers?.['content-type'] &&
+                  !/html|xml/i.test(response.headers['content-type']))
+              )
                 continue
               const doc = extract(response.text, row.url)
               const pool = (
@@ -516,9 +551,21 @@ export function selectSources(index, query, role) {
   for (const d of docs)
     d.score = weights.reduce((n, [w, v]) => n + (d.terms.has(w) ? v : 0), 0)
   const best = Math.max(0, ...docs.map((d) => d.score))
-  return docs
+  let picked = docs
     .filter(
       (d) => d.score > 0 && d.score >= best * (role?.trim() ? 0.25 : 0.55),
     )
     .map((d) => d.row)
+  const productAnchor = [
+    [/\blambda\b/i, /\blambda\b/i],
+    [/\bcloud run\b/i, /\bcloud run\b/i],
+    [/\bcloudflare\b|\bworkers\b/i, /\bcloudflare workers\b/i],
+  ].find(([qre]) => qre.test(query))
+  if (productAnchor) {
+    const exact = picked.filter((r) =>
+      productAnchor[1].test(r.title + ' ' + r.url),
+    )
+    if (exact.length) picked = exact
+  }
+  return picked
 }

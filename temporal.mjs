@@ -3,9 +3,9 @@ const months =
     ' ',
   )
 const pattern =
-  /\b(?:\d{4}-\d\d-\d\d|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})\b/gi
+  /\b(?:\d{4}[-/]\d\d[-/]\d\d|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})\b/gi
 function iso(text) {
-  if (/^\d{4}-/.test(text)) return text
+  if (/^\d{4}[-/]/.test(text)) return text.replaceAll('/', '-')
   const parts = text.toLowerCase().replace(/[,.]/g, '').split(/\s+/)
   const month = parts.find((w) => /^[a-z]/.test(w))
   const number = months.findIndex((m) => m.startsWith(month.slice(0, 3))) + 1
@@ -41,7 +41,7 @@ export function asOf(query) {
 }
 function monthWindow(clause) {
   const m = clause.match(
-    /\b(?:during|for|in)\s+([a-z]{3,9})\.?\s+(\d{4})\b/i,
+    /\b(?:during|for|in|throughout|effective|all of|month of)\s+([a-z]{3,9})\.?\s+(\d{4})\b/i,
   )
   if (!m) return null
   const idx = months.findIndex((x) =>
@@ -59,7 +59,7 @@ function clauseScore(clause, target) {
       value: iso(m[0]),
       index: m.index,
       end: m.index + m[0].length,
-      prefix: clause.slice(Math.max(0, m.index - 45), m.index),
+      prefix: clause.slice(Math.max(0, m.index - 55), m.index),
     }))
     .filter((d) => d.value)
   if (!dates.length) return null
@@ -67,7 +67,7 @@ function clauseScore(clause, target) {
     for (let i = 0; i < dates.length - 1; i++) {
       const gap = clause.slice(dates[i].end, dates[i + 1].index)
       if (
-        /^\s*(?:,?\s*(?:resuming|ending)(?:\s+on)?|through|until|to|and|–|—|-)\s*$/i.test(
+        /^\s*(?:[,;]?\s*(?:normal(?:\s+\w+){0,2}\s+)?(?:resum(?:es|ing)|reverts?|reverting|ends?|ending|expires?|expiring)(?:\s+on)?|through|until|to|and|–|—|-)\s*$/i.test(
           gap,
         )
       ) {
@@ -80,13 +80,13 @@ function clauseScore(clause, target) {
   let start, end
   for (const { value, prefix } of dates) {
     if (
-      /(?:through|until|expires?|ending|to|before|prior to|–|—|-)\s*[:\-]?\s*$/i.test(
+      /(?:through|until|expires?(?:\s+on)?|ending(?:\s+on)?|ends(?:\s+on)?|to|before|prior to|ceases?(?:\s+on)?|–|—|-)\s*[:\-]?\s*$/i.test(
         prefix,
       )
     )
       end = value
     else if (
-      /(?:effective(?:\s+(?:from|on|date|as of))?|valid(?:\s+from)?|starting|from|begins?|in force|as of|takes effect(?:\s+on)?|applies(?:\s+from)?|on or after)\s*[:\-]?\s*$/i.test(
+      /(?:effective(?:\s+(?:from|on|date|as of))?|valid(?:\s+(?:from|on))?|starting(?:\s+on)?|from|begins?(?:\s+on)?|beginning(?:\s+on)?|commences?(?:\s+on)?|in force(?:\s+(?:from|on))?|in effect(?:\s+(?:from|on))?|as of|takes effect(?:\s+on)?|applies(?:\s+(?:from|starting|on))?|on or after|resumes?(?:\s+on)?|reverts?(?:\s+on)?|changes?(?:\s+on)?)\s*[:\-]?\s*$/i.test(
         prefix,
       )
     )
@@ -100,7 +100,11 @@ function clauseScore(clause, target) {
       1 /
         (1 + Math.abs(Date.parse(target) - Date.parse(start)) / 86400000 / 180)
     )
-  return end ? 0.5 : null
+  return end
+    ? 2 +
+        1 /
+          (1 + Math.abs(Date.parse(end) - Date.parse(target)) / 86400000 / 180)
+    : null
 }
 export function applicability(text, target) {
   if (!target) return 0

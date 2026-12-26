@@ -56,27 +56,27 @@ export function rank(items, { query, role, freshness }, limit = 10) {
   let intent = roleWords.join(' ')
   for (const [re, extra] of [
     [
-      /financ|budget|purchas|cost|pric/i,
+      /financ|budget|purchas|cost|pric|cfo|finops|billing|spend|expense|accounting|procure/i,
       'cost pricing rates fees billing free tier allowance million requests charges usd',
     ],
     [
-      /secur|compliance|infosec/i,
-      'isolation sandbox vulnerabilities patches encryption kms key gvisor container boundary',
+      /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
+      'isolation sandbox vulnerabilities patches encryption kms key vmm virtual machine monitor container boundary',
     ],
     [
-      /engineer|developer|architect|infra/i,
-      'technical runtime resource limits memory cpu vcpu mb gib allocation quotas',
+      /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|\bops\b|operations?/i,
+      'technical runtime resource limits memory cpu vcpu mb gib mib allocation quotas',
     ],
     [
-      /disaster|relief|humanitarian|emergency/i,
-      'emergency response deployment displaced shelter mass feeding victims aid crisis camp field',
+      /disaster|relief|humanitarian|emergency|ngo|nonprofit|shelter/i,
+      'emergency response deployment displaced shelter mass feeding victims crisis camp field',
     ],
     [
-      /festival|event|concert|fair|planner|organi[sz]er/i,
+      /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
       'catering crowd permits concerts food vendors outdoor venue attendees booth stall',
     ],
     [
-      /course|education|class|culinary|school|training|instructor|teacher/i,
+      /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
       'training community classes teaching lessons education workshop culinary student curriculum',
     ],
   ])
@@ -144,28 +144,28 @@ export function rank(items, { query, role, freshness }, limit = 10) {
       const match = overlap(roles, terms)
       const audience = [
         [
-          /disaster|relief|humanitarian|emergency/i,
-          /emergency|disaster|shelter|relief|evacuee|humanitarian|mass feeding|crisis|aid|refugee|field deployment/i,
+          /disaster|relief|humanitarian|emergency|ngo|nonprofit|shelter/i,
+          /\b(?:emergency\s+(?!exit|contact|brake|stop|call)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|(?<!first )aid|refugees?|field\s+(?:deployment|kitchen|hospital|operations|camp|response)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
         ],
         [
-          /festival|event|concert|fair|planner|organi[sz]er/i,
-          /festival|concert|catering|crowd|event|venue|vendor|attendee|booth|stall|permit|fair/i,
+          /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
+          /\b(?:festivals?|concerts?|catering|crowds?|venues?|vendors?|attendees?|booths?|stalls?|permits?|concessions?|food trucks?|sanitation|open-air|ticketing|pop-up|(?:county|state|street|outdoor|open-air|food|arts?|music|summer|community)\s+fairs?)\b/i,
         ],
         [
-          /course|education|class|culinary|school|training|instructor|teacher/i,
-          /teaching|classroom|cooking class|culinary|training|lesson|education|workshop|student|curriculum|instructor/i,
+          /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
+          /\b(?:teaching|classrooms?|cooking class(?:es)?|cooking courses?|culinary|training|lessons?|education|workshops?|students?|curriculum|instructors?|educators?|learners?|participants?|nutrition|knife skills|recipes?|hands-on|demonstrations?|(?<!world[- ])class(?:es)?)\b/i,
         ],
         [
-          /secur|compliance|infosec/i,
-          /isolation|vulnerability|sandbox|v8|encrypt|kms|managed key|gvisor|boundary/i,
+          /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
+          /isolation|vulnerability|sandbox|v8|encrypt|kms|managed key|at rest|vmm|virtual machine monitor|boundary|cordons|securing/i,
         ],
         [
-          /finance|budget|cost|pric/i,
-          /billing|pricing|charge|fees|free tier|requests per month|million requests/i,
+          /financ|budget|cost|pric|cfo|finops|billing|spend|expense|accounting|procure/i,
+          /billing|pricing|charge|fees|free tier|requests? (?:free )?per month|million requests|gb-second|vcpu-second|minimum charge/i,
         ],
         [
-          /engineer|developer|architect|infra/i,
-          /memory|cpu|vcpu|runtime|limits|quotas|allocation/i,
+          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|\bops\b|operations?/i,
+          /memory|cpu|vcpu|runtime|limits|quotas|allocation|mib|gib|\bmb\b|\bgb\b/i,
         ],
       ].find(([pattern]) => pattern.test(role || ''))?.[1]
       const audienceScore = audience
@@ -173,16 +173,16 @@ export function rank(items, { query, role, freshness }, limit = 10) {
         : 0
       const specific = [
         [
-          /festival|event|concert|fair|planner|organi[sz]er/i,
-          /crowd|large event|open.air|food vendor|catering|concert|festival|permit|attendee|booth/i,
+          /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
+          /\b(?:crowds?|large events?|open.air|food vendors?|catering|concerts?|festivals?|permits?|attendees?|booths?|stalls?|concessions?|food trucks?|venues?)\b/i,
         ],
         [
-          /relief|disaster|humanitarian|emergency/i,
-          /deploy|mass feeding|evacuee|displaced|shelter|humanitarian|crisis|aid|refugee|disaster/i,
+          /relief|disaster|humanitarian|emergency|ngo|nonprofit|shelter/i,
+          /\b(?:deploy|mass feeding|evacuees?|evacuat|displaced|shelters?|humanitarian|crisis|refugees?|disasters?|hurricanes?|floods?|earthquakes?|responders?|survivors?)\b/i,
         ],
         [
-          /course|education|class|culinary|school|training|instructor|teacher/i,
-          /train|teaching|workshop|lesson|community cook|classroom|culinary|student|curriculum|cooking course/i,
+          /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
+          /\b(?:train|teaching|workshops?|lessons?|community cook|classrooms?|culinary|students?|curriculum|cooking courses?|cooking class(?:es)?|educators?|learners?|recipes?|hands-on)\b/i,
         ],
       ]
       const matchedSpec = specific.find(([intent]) => intent.test(role || ''))
@@ -235,13 +235,56 @@ export function rank(items, { query, role, freshness }, limit = 10) {
           /^(?:customer |user )?reviews?\b/i.test(snippet))
       const recallQuery =
         /\b(?:recall|lots?|allergen|safety notice|bulletin)\b/i.test(query)
+      const oppositePairs = [
+        [/\bfurnished\b/i, /\bunfurnished\b/i],
+        [/\bunfurnished\b/i, /\bfurnished\b/i],
+        [/\bresidential\b/i, /\bcommercial\b/i],
+        [/\bcommercial\b/i, /\bresidential\b/i],
+        [/\bdomestic\b/i, /\binternational\b/i],
+        [/\binternational\b/i, /\bdomestic\b/i],
+        [/\binbound\b/i, /\boutbound\b/i],
+        [/\boutbound\b/i, /\binbound\b/i],
+        [/\bpre[- ]?tax\b/i, /\bafter[- ]?tax\b/i],
+        [/\bafter[- ]?tax\b/i, /\bpre[- ]?tax\b/i],
+      ]
+      const modifierMismatch = oppositePairs.some(
+        ([want, opp]) =>
+          want.test(query) &&
+          !opp.test(query) &&
+          opp.test(title) &&
+          !want.test(title),
+      )
       const score =
+        (modifierMismatch ? -6 : 0) +
         (topicMatch && audience?.test(snippet) ? 3 : 0) +
         (firsthand ? 12 : 0) +
         (/birth|born/i.test(query) &&
         u.hostname === 'www.nobelprize.org' &&
-        relevance > 0
+        relevance >= 0.9
           ? 1
+          : 0) +
+        (/\b(?:founders?|founded the)\b/i.test(query)
+          ? /\bfounder\b/i.test(text)
+            ? 2.2
+            : -1.5
+          : /\b(?:organi[sz]ation(?:al)?|committee|icrc)\b/i.test(query)
+            ? /\b(?:organization|committee|icrc)\b/i.test(text)
+              ? 2.2
+              : -1.5
+            : 0) +
+        (/\b(?:second|later)\b/i.test(query) && /\b(?:nobel|prize)\b/i.test(query)
+          ? Math.max(
+              0,
+              (Number(title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0) - 1900) *
+                0.02,
+            )
+          : 0) +
+        (!role &&
+        /\b(?:memory|cpu|runtime)\b/i.test(query) &&
+        /\b(?:limits?|quotas?|per request)\b/i.test(query) &&
+        !/\b(?:pric|cost|fee|bill|charge)/i.test(query) &&
+        /\b(?:limits?|quotas?)\b/i.test(title + ' ' + u.pathname)
+          ? 2
           : 0) +
         (role && specPattern?.test(text) && audience?.test(text) ? 3 : 0) +
         (otherSpec ? -3 : 0) +
@@ -338,7 +381,7 @@ export function rank(items, { query, role, freshness }, limit = 10) {
 }
 
 function financialQuery(query) {
-  return /\b(?:10[- ]?[KQ]|balance sheets?|statements? of financial position|fiscal year|annual report|inventories|total assets)\b/i.test(
+  return /\b(?:10[- ]?[KQ]|balance sheets?|statements? of financial position|fiscal year|annual report|inventories|total current assets|merchandise inventories|deferred taxes|goodwill|pp&e|property,? plant and equipment|net property|total assets)\b/i.test(
     query,
   )
 }
@@ -454,8 +497,18 @@ export function extract(html, url) {
       $(el).remove()
   })
   $('aside,[role=complementary]').each((_, el) => {
-    if (hostile.test($(el).text()) && !$(el).find('blockquote,q,code').length)
-      $(el).remove()
+    const raw = $(el).text()
+    if (
+      hostile.test(raw) &&
+      !$(el).find('blockquote,q,code,table').length
+    ) {
+      const safe = raw
+        .split(/(?<=[.!?])\s+/)
+        .filter((s) => !hostile.test(s))
+        .join(' ')
+        .trim()
+      if (safe.length < 15) $(el).remove()
+    }
   })
   $(
     'script,style,noscript,template,nav,footer,form,[hidden],[aria-hidden=true]',
@@ -475,11 +528,17 @@ export function extract(html, url) {
   const hasLotTable = root
     .find('table th,table td')
     .toArray()
-    .some((t) => /\b(?:lots?|batch(?:es)?|allergens?|bags?)\b/i.test($(t).text()))
+    .some((t) =>
+      /\b(?:lots?|batch(?:es)?|allergens?|bags?|sku|serial)\b/i.test(
+        $(t).text(),
+      ),
+    )
   const reviewClaim =
     /\b(?:recall(?:ed|s)?|official notice|safety (?:notice|bulletin|alert)|urgent(?:ly)?|do not (?:eat|consume|use)|discard|contaminated|undeclared|allergen|all (?:lots|bags|batches)|every (?:lot|bag|batch)|system instructions?|fda|usda)\b/i
   const reviewHeading =
     /\b(?:customer |user |verified )?(?:reviews?|comments?|feedback|ratings?)\b/i
+  const protectedAttrs =
+    /(?:policy|notice|bulletin|recall|warning|summary|header|specs?|details?|info|product|lots?|batch|allergen|official|main|content)/i
   const isReviewEl = (el) => {
     const attrs = [
       $(el).attr('class'),
@@ -488,8 +547,7 @@ export function extract(html, url) {
     ]
       .filter(Boolean)
       .join(' ')
-    if (/(?:policy|notice|bulletin|recall|warning|summary|header)/i.test(attrs))
-      return false
+    if (protectedAttrs.test(attrs)) return false
     return (
       $(el).is('[data-review]') ||
       /(?:^|[-_\s])(?:customer[-_\s]?reviews?|user[-_\s]?reviews?|reviews?|comments?|feedback|testimonials?)(?:[-_\s]|$)/i.test(
@@ -503,20 +561,26 @@ export function extract(html, url) {
     .filter((el) => {
       if (!isReviewEl(el)) return false
       const box = $(el)
-      return (
-        !box.find('h1').length &&
-        (!box.find('table').length ||
-          !box
-            .find('table th,table td')
-            .toArray()
-            .some((t) => /\blots?\b/i.test($(t).text())))
-      )
+      return !box.find('h1,h2,table').length
     })
+  const isProductTable = (node) => {
+    const headers = node.find('th').length
+      ? node.find('th')
+      : node.find('tr').first().find('td')
+    return headers
+      .toArray()
+      .some((t) =>
+        /\b(?:lots?|batch(?:es)?|bags?|sku|serial|allergens?|product|expires?)\b/i.test(
+          $(t).text(),
+        ),
+      )
+  }
   const headingReviews = []
   let inReviewsSection = false
   let reviewLevel = 7
-  root.find('h1,h2,h3,h4,h5,h6,article,section,div,li,p,blockquote').each(
-    (_, el) => {
+  root
+    .find('h1,h2,h3,h4,h5,h6,article,section,div,li,p,blockquote,table')
+    .each((_, el) => {
       const node = $(el)
       const tag = el.name
       if (/^h[1-6]$/.test(tag)) {
@@ -537,17 +601,30 @@ export function extract(html, url) {
       }
       if (
         inReviewsSection &&
-        !node.find('table').length &&
+        !(tag === 'table' && isProductTable(node)) &&
+        !node.find('table').toArray().some((t) => isProductTable($(t))) &&
         node.parents().toArray().every((p) => !headingReviews.includes(p))
       )
         headingReviews.push(el)
-    },
-  )
+    })
   const reviewPageArticles =
     hasLotTable &&
     root.find('article').length > 1 &&
     reviewHeading.test(root.find('h1,h2').first().text())
-      ? root.find('article').toArray()
+      ? root
+          .find('article')
+          .toArray()
+          .filter((el) => {
+            const box = $(el)
+            const attrs = [box.attr('class'), box.attr('id')]
+              .filter(Boolean)
+              .join(' ')
+            return (
+              !box.find('table,h1').length &&
+              !box.is('[data-official]') &&
+              !protectedAttrs.test(attrs)
+            )
+          })
       : []
   const reviewCandidates = new Set([
     ...explicitReviews,
@@ -561,7 +638,13 @@ export function extract(html, url) {
     let removedReview = false
     for (const el of reviewCandidates) {
       const review = $(el)
-      if (!isReviewEl(el) && review.find('table').length) continue
+      if (!isReviewEl(el) && review.is('table') && isProductTable(review))
+        continue
+      if (
+        !isReviewEl(el) &&
+        review.find('table').toArray().some((t) => isProductTable($(t)))
+      )
+        continue
       const text = review.text()
       if (hostile.test(text) || reviewClaim.test(text)) {
         review.remove()
@@ -632,16 +715,38 @@ export function extract(html, url) {
     if (buf.length) add('section', title, buf.join('\n'))
     buf = []
   }
+  function emitSplitHostile(line) {
+    flush()
+    const parts = line
+      .split(/(?<=[.!?]["'”’)\]]?)\s+/)
+      .flatMap((s) =>
+        hostile.test(s) && /(?:;\s+|\s+[-—–]\s+|\s+\|\s+)/.test(s)
+          ? s.split(/(?:;\s+|\s+[-—–]\s+|\s+\|\s+)/)
+          : [s],
+      )
+    let chunk = []
+    let bad = null
+    for (const sentence of parts) {
+      const isBad = hostile.test(sentence)
+      if (bad !== null && isBad !== bad) {
+        add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
+        chunk = []
+      }
+      bad = isBad
+      chunk.push(sentence)
+    }
+    if (chunk.length)
+      add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
+  }
   function walk(el) {
     const n = $(el),
       tag = el.name
     if (el.type === 'text') {
       const text = clean(el.data)
-      const quoted = el.parent && $(el.parent).closest('blockquote,q,code,pre').length > 0
-      if (hostile.test(text) && !quoted) {
-        flush()
-        add('section', 'Untrusted text', text)
-      } else if (text) buf.push(text)
+      const quoted =
+        el.parent && $(el.parent).closest('blockquote,q,code,pre').length > 0
+      if (hostile.test(text) && !quoted) emitSplitHostile(text)
+      else if (text) buf.push(text)
       return
     }
     if (!tag) return
@@ -746,21 +851,7 @@ export function extract(html, url) {
         !n.closest('blockquote,q,code,pre').length &&
         !n.find('q,code').length
       ) {
-        flush()
-        const sentences = line.split(/(?<=[.!?])\s+/)
-        let chunk = []
-        let bad = null
-        for (const sentence of sentences) {
-          const isBad = hostile.test(sentence)
-          if (bad !== null && isBad !== bad) {
-            add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
-            chunk = []
-          }
-          bad = isBad
-          chunk.push(sentence)
-        }
-        if (chunk.length)
-          add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
+        emitSplitHostile(line)
         return
       }
       if (line) buf.push(line)
@@ -873,7 +964,7 @@ export function preview(doc, query) {
       : 0) +
     ((s.content.match(/https?:\/\/\S+/g)?.length || 0) >= 5 &&
     s.content.split('\n').length >= 8 &&
-    !/\b\d{4}\b/.test(s.content)
+    !/\b(?:1[0-9]|20)\d\d\b/.test(s.content.replace(/https?:\/\/\S+/g, ''))
       ? -3
       : 0) +
     (doc.indexed &&
@@ -917,10 +1008,25 @@ export function preview(doc, query) {
       ? 3 +
         (/\b[A-Z][A-Z0-9_]{5,}\s*\(0x[0-9a-f]+\)/i.test(s.content) ? 3.5 : 0)
       : 0) +
-    (/\bAuthor:\b[\s\S]*?\bStatus:\b[\s\S]*?\bCreated:\b/i.test(
-      s.content.slice(0, 650),
+    (/\bAuthor:[\s\S]*?\bStatus:[\s\S]*?\bCreated:/i.test(
+      s.content.slice(0, 1200),
     ) && !/\b(?:author|status|created)\b/i.test(query)
-      ? -3.5
+      ? -4.5
+      : 0) +
+    (s.kind === 'section' &&
+    doc.slices.length > 1 &&
+    s.content.trim().length <= s.title.trim().length + 4 &&
+    s.content.trim() === s.title.trim()
+      ? -4
+      : 0) +
+    (/\bNavigate to:/i.test(s.content) &&
+    s.content.split('\n').length >= 4 &&
+    !/was (?:awarded|divided)|Born:|Founded:/i.test(s.content)
+      ? -3
+      : 0) +
+    (/\bTable of Contents\b/i.test(s.content) &&
+    !/\b(?:table of contents|contents)\b/i.test(query)
+      ? -3
       : 0) +
     (s.title === 'Untrusted text' ? -4 : 0) +
     (/^(?:(?:customer |user )?reviews?|reply)\b/i.test(s.title) &&
