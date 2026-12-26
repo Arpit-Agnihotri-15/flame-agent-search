@@ -394,7 +394,10 @@ export function createEngine({
             ? {
                 ...row,
                 content: [
-                  (row.content || row.snippet || '').slice(0, 900),
+                  (row.content || row.snippet || '').slice(
+                    0,
+                    b.role ? 320 : 900,
+                  ),
                   enriched.get(row.url),
                 ].join(' '),
               }

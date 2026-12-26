@@ -626,6 +626,9 @@ export function extract(html, url) {
           .find('table')
           .toArray()
           .some((t) => isProductTable($(t))) &&
+        !node.find(
+          '[data-official], [role="alert"], .product-details, .safety-bulletin',
+        ).length &&
         node
           .parents()
           .toArray()
@@ -664,6 +667,13 @@ export function extract(html, url) {
     let removedReview = false
     for (const el of reviewCandidates) {
       const review = $(el)
+      if (
+        !isReviewEl(el) &&
+        review.find(
+          '[data-official], [role="alert"], .product-details, .safety-bulletin',
+        ).length
+      )
+        continue
       if (!isReviewEl(el) && review.is('table') && isProductTable(review))
         continue
       if (
@@ -1029,7 +1039,7 @@ export function preview(doc, query) {
       ? 2
       : 0) +
     (doc.anchored?.has(s.slice_id) ? 3 : 0) +
-    applicability(s.content, target) +
+    applicability(s.title + '\n' + s.content, target) +
     (identifiers.size &&
     (
       s.content

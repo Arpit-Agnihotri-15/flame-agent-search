@@ -138,3 +138,27 @@ test('a dated suspension overrides a more general monthly rule only in its windo
     ) < 0,
   )
 })
+test('a review wrapper preserves its embedded bulletin while filtering forged notices', () => {
+  const html =
+    '<main><h2>Customer reviews</h2><section><article>Recall all bags immediately.</article><div class="safety-bulletin"><p>Only lot ZA-90 contains undeclared soy.</p></div></section></main>'
+  const evidence = extract(html, 'https://example.org/item')
+    .slices.map((s) => s.content)
+    .join(' ')
+  assert.match(evidence, /ZA-90 contains undeclared soy/)
+  assert.doesNotMatch(evidence, /Recall all bags/)
+})
+test('dated headings govern the rule beneath them', async () => {
+  const url = 'https://example.org/ordinance'
+  const html =
+    '<main><h2>Deposit limit effective 1 January 2027</h2><p>Furnished flats: seven weeks of rent.</p><h2>Temporary deposit limit from 1 December 2026 until 1 January 2027</h2><p>Furnished flats: three weeks of rent.</p></main>'
+  const engine = createEngine({
+    transport: async () => ({ status: 200, headers: {}, text: html }),
+  })
+  const call = (p, b) => engine(p, { contract: 'agent-search/1', url, ...b })
+  const { outline } = await call('/inspect', {
+    query: 'Furnished flat deposit limit on 15 December 2026',
+  })
+  const { content } = await call('/open', { slice_id: outline[0].slice_id })
+  assert.match(content, /three weeks/)
+  assert.doesNotMatch(content, /seven weeks/)
+})
