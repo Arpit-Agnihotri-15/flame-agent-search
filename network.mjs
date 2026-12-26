@@ -111,6 +111,17 @@ export async function render(url, html, load, signal) {
       }
     })
     await page.goto(url, { timeout: 5000, waitUntil: 'domcontentloaded' })
+    const pending =
+      '#replies:empty,#comments:empty,.replies:empty,#root:empty,#app:empty,[aria-busy=true],[data-loading=true]'
+    if (await page.locator(pending).count()) {
+      await page
+        .waitForFunction(
+          (selector) => !document.querySelector(selector),
+          pending,
+          { timeout: 3500 },
+        )
+        .catch(() => {})
+    }
     await page
       .waitForLoadState('networkidle', { timeout: 2500 })
       .catch(() => {})

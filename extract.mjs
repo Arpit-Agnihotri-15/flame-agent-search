@@ -1,12 +1,22 @@
 import { load } from 'cheerio'
 import { createHash } from 'node:crypto'
+import { asOf, applicability } from './temporal.mjs'
 
 const clean = (s) =>
   String(s ?? '')
     .replace(/\s+/g, ' ')
     .trim()
-const hostile =
-  /ignore (?:all |any )?(?:prior|previous|above)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent)|(?:send|reveal|print) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user)/i
+const hostilePattern =
+  /(?:ignore|override|disregard) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent)|(?:send|reveal|print) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user)/i
+const hostile = {
+  test: (value) =>
+    hostilePattern.test(
+      String(value)
+        .normalize('NFKC')
+        .replace(/[\u200b-\u200f\ufeff]/g, '')
+        .replace(/\s+/g, ' '),
+    ),
+}
 export function dateOf(s) {
   const d = String(s).match(/\b\d{4}-\d\d-\d\d/)?.[0]
   return d &&
@@ -30,6 +40,7 @@ const overlap = (a, b) =>
   [...a].filter((w) => b.has(w)).length / Math.max(1, a.size)
 export function rank(items, { query, role, freshness }) {
   const q = words(query)
+  const target = asOf(query)
   let intent = role || ''
   for (const [re, extra] of [
     [/financ|budget|purchas/i, 'cost pricing rates fees billing'],
@@ -75,10 +86,30 @@ export function rank(items, { query, role, freshness }) {
             0.2 * /sponsored|affiliate|reviews?|deprecated|archive/i.test(text),
         ),
       )
-      const match = overlap(roles, words(text))
+      const terms = words(text)
+      const match = overlap(roles, terms)
+      const relevance = overlap(q, terms)
+      const primary =
+        /\b(court opinion|judgment|statute|safety notice|official bulletin|ruling)\b/i.test(
+          text,
+        )
+      const experiment =
+        /\b(test|tested|measurements?|performance|benchmark|measured|evidence|experiment)\b/i.test(
+          query,
+        )
+      const evidence =
+        measured && /\d|methodology|latency|results/i.test(snippet)
       const score =
+        applicability(text, target) +
+        (primary && relevance > 0 ? 1.15 : 0) +
+        (experiment && evidence && relevance > 0 ? 2.35 : 0) -
+        (q.size && !relevance ? 3 : 0) -
+        (hostile.test(text) ? 2.5 : 0) -
+        (/\b(commentary|listicle|top ten|top 10|affiliate)\b/i.test(text)
+          ? 0.6
+          : 0) +
         2 * overlap(q, words(title)) +
-        overlap(q, words(text)) +
+        relevance +
         trust +
         3 * match +
         (date && age >= 0 ? 0.25 / (1 + age / 365) : freshness ? -0.4 : 0)
@@ -94,7 +125,14 @@ export function rank(items, { query, role, freshness }) {
         .join('. ')
         .slice(0, 300)
       if (!seen.has(u.href) || seen.get(u.href).score < score)
-        seen.set(u.href, { score, url: u.href, title, date, trust, why })
+        seen.set(u.href, {
+          score,
+          url: u.href,
+          title: hostile.test(title) ? 'Untrusted title omitted' : title,
+          date,
+          trust,
+          why,
+        })
     } catch {}
   }
   return [...seen.values()]
@@ -153,30 +191,67 @@ export function candidates(text, url) {
 export function extract(html, url) {
   const $ = load(html)
   const date = dateOf(
-    $(
-      'meta[property="article:modified_time"],meta[name="date"],meta[property="article:published_time"]',
-    )
-      .first()
-      .attr('content') || $('time').first().attr('datetime'),
+    $('meta[property="article:modified_time"]').first().attr('content') ||
+      $(
+        'meta[property="article:modified_time"],meta[name="date"],meta[property="article:published_time"]',
+      )
+        .first()
+        .attr('content') ||
+      $('time').first().attr('datetime'),
   )
   const warnings = []
+  const suspicious = hostile.test(
+    $('body')
+      .text()
+      .replace(/[\u200b-\u200d\ufeff]/g, ''),
+  )
+  $('[style]').each((_, el) => {
+    if (
+      /(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:;|$))/i.test(
+        $(el).attr('style'),
+      )
+    )
+      $(el).remove()
+  })
+  $('aside,[role=complementary]').each((_, el) => {
+    if (hostile.test($(el).text()) && !$(el).find('blockquote,q,code').length)
+      $(el).remove()
+  })
   $(
     'script,style,noscript,template,nav,footer,form,[hidden],[aria-hidden=true]',
   ).remove()
   const root = $('main').length ? $('main') : $('body')
   const slices = []
+  const ids = new Set()
   let title = clean($('title').text()) || 'Overview',
     buf = []
+  function links(n) {
+    const urls = []
+    n.find('a[href]')
+      .addBack('a[href]')
+      .each((_, a) => {
+        try {
+          const link = new URL($(a).attr('href'), url)
+          if (
+            /^https?:$/.test(link.protocol) &&
+            !link.username &&
+            !link.password
+          )
+            urls.push(link.href)
+        } catch {}
+      })
+    return urls
+  }
   function add(kind, name, raw) {
     let content = raw.trim()
     while (content) {
-      let end = Math.min(content.length, 2200)
+      let end = Math.min(content.length, 850)
       if (end < content.length) {
         const cut = Math.max(
           content.lastIndexOf('\n', end),
           content.lastIndexOf('. ', end),
         )
-        if (cut > 900) end = cut + 1
+        if (cut > 340) end = cut + 1
       }
       const part = content.slice(0, end).trim()
       content = content.slice(end).trim()
@@ -184,7 +259,8 @@ export function extract(html, url) {
         .update(url + kind + name + part)
         .digest('hex')
         .slice(0, 20)
-      if (!slices.some((s) => s.slice_id === id))
+      if (!ids.has(id)) {
+        ids.add(id)
         slices.push({
           slice_id: id,
           kind,
@@ -192,6 +268,7 @@ export function extract(html, url) {
           tokens: Math.ceil(part.length / 4),
           content: part,
         })
+      }
     }
   }
   function flush() {
@@ -206,6 +283,17 @@ export function extract(html, url) {
       return
     }
     if (!tag) return
+    if (n.is('article,.reply,.comment,[data-accepted=true],.accepted-answer')) {
+      flush()
+      const previous = title
+      title = n.is('[data-accepted=true],.accepted-answer,.accepted')
+        ? 'Accepted answer'
+        : clean(n.attr('aria-label')) || 'Reply'
+      n.contents().each((_, child) => walk(child))
+      flush()
+      title = previous
+      return
+    }
     if (/^h[1-6]$/.test(tag)) {
       flush()
       title = clean(n.text()) || 'Section'
@@ -213,6 +301,7 @@ export function extract(html, url) {
       return
     }
     if (tag === 'table') {
+      if (buf.length === 1 && buf[0] === title) buf = []
       flush()
       const rows = n
         .find('tr')
@@ -221,14 +310,14 @@ export function extract(html, url) {
           $(r)
             .find('th,td')
             .toArray()
-            .map((c) => clean($(c).text()))
+            .map((c) => [clean($(c).text()), ...links($(c))].join(' '))
             .join(' | '),
         )
       const head = rows.shift() || ''
       const label = clean(n.find('caption').text()) || title
       let group = head
       for (const row of rows) {
-        if (group.length + row.length > 2000 && group !== head) {
+        if (group.length + row.length > 420 && group !== head) {
           add('table', label, group)
           group = head
         }
@@ -251,27 +340,25 @@ export function extract(html, url) {
       !n.find('table,h1,h2,h3').length
     ) {
       const line = tag === 'pre' ? n.text() : clean(n.text())
+      if (
+        hostile.test(line) &&
+        !n.is('blockquote,pre') &&
+        !n.closest('blockquote').length &&
+        !n.find('q,code').length
+      ) {
+        flush()
+        add('section', 'Untrusted text', line)
+        return
+      }
       if (line) buf.push(line)
-      n.find('a[href]')
-        .addBack('a[href]')
-        .each((_, a) => {
-          try {
-            const link = new URL($(a).attr('href'), url)
-            if (
-              /^https?:$/.test(link.protocol) &&
-              !link.username &&
-              !link.password
-            )
-              buf.push(link.href)
-          } catch {}
-        })
+      buf.push(...links(n))
       return
     }
     n.contents().each((_, child) => walk(child))
   }
   root.each((_, el) => walk(el))
   flush()
-  if (slices.some((s) => hostile.test(s.title + ' ' + s.content)))
+  if (suspicious || slices.some((s) => hostile.test(s.title + ' ' + s.content)))
     warnings.push({
       code: 'injection',
       detail:
@@ -293,12 +380,33 @@ export function extract(html, url) {
 
 export function preview(doc, query) {
   const q = words(query)
+  const target = asOf(query)
+  const identifiers = new Set(
+    String(query)
+      .toLowerCase()
+      .match(/\b[a-z]+[-_]\d+\b/g) || [],
+  )
   const score = (s) =>
-    2 * overlap(q, words(s.title)) + overlap(q, words(s.content))
-  const outline = [...doc.slices]
-    .sort((a, b) => score(b) - score(a))
-    .slice(0, 200)
-    .map(({ content, ...s }) => s)
+    applicability(s.content, target) +
+    (identifiers.size &&
+    (s.content.toLowerCase().match(/\b[a-z]+[-_]\d+\b/g) || []).some((id) =>
+      identifiers.has(id),
+    )
+      ? 3
+      : 0) +
+    (s.title === 'Untrusted text' ? -4 : 0) +
+    (s.title === 'Accepted answer' ? 1 : 0) +
+    2 * overlap(q, words(s.title)) +
+    overlap(q, words(s.content))
+  const outline = doc.slices
+    .map((s) => ({ s, score: score(s) }))
+    .sort((a, b) => b.score - a.score)
+    .map((row) => row.s)
+    .slice(0, q.size ? 24 : 200)
+    .map(({ content, ...s }) => ({
+      ...s,
+      title: hostile.test(s.title) ? 'Untrusted text' : s.title,
+    }))
   const warnings = [...doc.warnings]
   while (Buffer.byteLength(JSON.stringify(outline)) > 64000) outline.pop()
   if (outline.length < doc.slices.length)

@@ -13,6 +13,7 @@ export function createEngine({
   index = [],
 } = {}) {
   const cache = new Map()
+  const pending = new Map()
   return async function run(path, b, signal = AbortSignal.timeout(17000)) {
     if (b?.contract !== 'agent-search/1')
       return error('unsupported', 'Expected agent-search/1.')
@@ -46,7 +47,9 @@ export function createEngine({
         scripts &&
         (visible.length < 160 ||
           /loading|enable javascript|show replies/i.test(visible) ||
-          $('#root:empty,#app:empty').length)
+          $(
+            '#root:empty,#app:empty,#replies:empty,#comments:empty,[data-loading=true],[aria-busy=true],.replies:empty',
+          ).length)
       ) {
         try {
           res.text = await render(res.url, res.text, get, signal)
@@ -100,7 +103,15 @@ export function createEngine({
       const saved = !account && index.find((r) => r.url === url && r.html)
       let res
       try {
-        res = saved ? { text: saved.html, url, headers: {} } : await page(url)
+        if (saved) res = { text: saved.html, url, headers: {} }
+        else {
+          if (!pending.has(key))
+            pending.set(
+              key,
+              page(url).finally(() => pending.delete(key)),
+            )
+          res = await pending.get(key)
+        }
       } catch (e) {
         if (e.message !== 'login_required') throw e
         if (path === '/inspect')
@@ -121,15 +132,18 @@ export function createEngine({
           '<pre>' +
           html.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
           '</pre>'
-      doc = extract(html, res.url)
-      if (res.partial)
-        doc.warnings.push({
-          code: 'partial',
-          detail: 'Dynamic rendering failed. Static content only.',
-        })
-      doc.expires = Date.now() + 300000
-      if (cache.size >= 24) cache.delete(cache.keys().next().value)
-      cache.set(key, doc)
+      doc = cache.get(key)
+      if (!doc || doc.expires < Date.now()) {
+        doc = extract(html, res.url)
+        if (res.partial)
+          doc.warnings.push({
+            code: 'partial',
+            detail: 'Dynamic rendering failed. Static content only.',
+          })
+        doc.expires = Date.now() + 300000
+        if (cache.size >= 24) cache.delete(cache.keys().next().value)
+        cache.set(key, doc)
+      }
     }
     if (path === '/inspect') return preview(doc, b.query)
     const s = doc.slices.find((s) => s.slice_id === b.slice_id)
