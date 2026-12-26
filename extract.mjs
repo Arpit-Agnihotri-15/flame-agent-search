@@ -146,7 +146,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
       const audience = [
         [
           /disaster|relief|humanitarian|emergency|ngo|nonprofit|shelter/i,
-          /\b(?:emergency\s+(?!exit|contact|brake|stop|call)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|(?<!first )aid|refugees?|field\s+(?:deployment|kitchen|hospital|operations|camp|response)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
+          /\b(?:emergency\s+(?!exit|contact|brake|stop|call)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|(?<!(?:first|teaching|visual|hearing|kitchen|financial)[- ])aid|refugees?|field\s+(?:deployment|kitchen|hospital|operations|camp|response)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
         ],
         [
           /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
@@ -154,7 +154,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
         ],
         [
           /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
-          /\b(?:teaching|classrooms?|cooking class(?:es)?|cooking courses?|culinary|training|lessons?|education|workshops?|students?|curriculum|instructors?|educators?|learners?|participants?|nutrition|knife skills|recipes?|hands-on|demonstrations?|(?<!world[- ])class(?:es)?)\b/i,
+          /\b(?:teaching|classrooms?|cooking class(?:es)?|cooking courses?|culinary|training|lessons?|education|workshops?|students?|curriculum|instructors?|educators?|learners?|participants?|nutrition|knife skills|recipes?|hands-on|demonstrations?|(?<!(?:world|first|high|middle|working|top)[- ])class(?:es)?)\b/i,
         ],
         [
           /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
@@ -579,7 +579,16 @@ export function extract(html, url) {
     .filter((el) => {
       if (!isReviewEl(el)) return false
       const box = $(el)
-      return !box.find('h1,h2,table').length
+      if (box.find('h1,h2,table').length) return false
+      // Avoid deleting an entire review-list wrapper when only one child review is forged.
+      const hasChildReviews =
+        box.find('article, li, blockquote').length > 1 ||
+        box
+          .find('*')
+          .toArray()
+          .some((child) => isReviewEl(child))
+      if (hasChildReviews) return false
+      return true
     })
   const isProductTable = (node) => {
     const headers = node.find('th').length

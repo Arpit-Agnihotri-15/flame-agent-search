@@ -421,6 +421,10 @@ export function createEngine({
               )
                 continue
               const doc = extract(response.text, row.url)
+              const hasFragment = Boolean(
+                new URL(row.url).hash && !/^#!/.test(new URL(row.url).hash),
+              )
+              if (hasFragment && !doc.anchored?.size) continue
               const pool = (
                 doc.anchored?.size
                   ? doc.slices.filter((s) => doc.anchored.has(s.slice_id))

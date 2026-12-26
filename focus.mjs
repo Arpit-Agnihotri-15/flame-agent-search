@@ -59,10 +59,9 @@ function history(doc, query) {
     doc.slices.some((s) => /^(?:Born|Founded):\s*\d/im.test(s.content))
   if (
     isNobelFacts &&
-    (doc.slices.some((s) => /^(?:Born|Founded):\s*\d/im.test(s.content)) ||
-      /born|birth|founded|prize|year|award|motivation|committee|nobel|physics|chemistry|medicine|peace|transistor|superconductivity|bcs|laureate|named|namesake/i.test(
-        query,
-      ))
+    /born|birth|founded|prize|year|award|motivation|committee|nobel|physics|chemistry|medicine|peace|transistor|superconductivity|bcs|laureate|named|namesake/i.test(
+      query,
+    )
   ) {
     const facts = doc.slices.find((s) =>
       /^(?:Born|Founded):\s*\d/im.test(s.content),
@@ -97,7 +96,7 @@ function history(doc, query) {
       }
   }
   const birthPat =
-    /^(?:Born:\s*.*\d{4}|(?:[A-Z][a-z]+ \d{1,2}, \d{4}|\d{1,2} [A-Z][a-z]+ \d{4})\s+Born\b)/i
+    /^(?:Born:\s*.*\d{4}|(?:[A-Z][a-z]+ \d{1,2}, \d{4}|\d{1,2} [A-Z][a-z]+ \d{4})\s+Born\b)|\([^)]*\b(?:\d{1,2}\s+[A-Z][a-z]+\s+\d{4}|[A-Z][a-z]+\s+\d{1,2},\s+\d{4})\s*[–-]/i
   const events = [
     [/birth|born/i, birthPat],
     [
@@ -174,7 +173,7 @@ function history(doc, query) {
         kind: 'section',
         title: doc.subject || 'History',
         content:
-          (birthIntent || namesakeIntent) &&
+          (birthIntent || namesakeIntent || /launch/i.test(query) || /space telescope/i.test(doc.catalog)) &&
           doc.subject &&
           !content.toLowerCase().includes(doc.subject.toLowerCase())
             ? doc.subject + '\n' + content
@@ -546,11 +545,18 @@ function excerpts(doc, query) {
     }
     if (/quotas|limits/i.test(topic)) {
       const s = all.find((x) => /128 MB to 10,240 MB/i.test(x.content))
-      if (s)
-        return excerptLines(
+      if (s) {
+        const base = excerptLines(
           s,
           /function memory allocation|equivalent of one vcpu/i,
         )
+        const timeout = all
+          .flatMap((x) => bare(x.content).split('\n'))
+          .find((l) => /^Function timeout \|/i.test(l.trim()))
+        if (timeout && !/function timeout/i.test(base.content))
+          base.content += '\n' + timeout.trim()
+        return base
+      }
     }
     if (/environment variables/i.test(topic)) {
       const s = all.find(
@@ -563,13 +569,17 @@ function excerpts(doc, query) {
           s,
           /encryption at rest|default.*aws managed key|prefer.*customer managed key|environment variables on the function/i,
         )
-        const optional = all
+        const extras = all
           .flatMap((x) => bare(x.content).split(/(?<=\.)\s+|\n/))
-          .find((l) =>
-            /\(optional\)\s+specify your customer managed key/i.test(l),
+          .filter((l) =>
+            /\(optional\)\s+specify your customer managed key|kms:Decrypt\s*[–-]/i.test(
+              l,
+            ),
           )
-        if (optional && !/optional/i.test(base.content))
-          base.content += '\n' + optional.trim()
+        for (const extra of extras) {
+          if (!base.content.includes(extra.trim()))
+            base.content += '\n' + extra.trim()
+        }
         return base
       }
     }
