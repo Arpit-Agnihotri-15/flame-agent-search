@@ -736,15 +736,15 @@ export function focus(doc, query, view) {
     // Select excerpts from the actual supplied page, never from a
     // similarly titled snapshot. Keep its URL, slice IDs and warnings.
     if (
-      doc.subject &&
+      (doc.documentationTopic || doc.subject) &&
       !doc.warnings.some((w) =>
         ['login_required', 'injection'].includes(w.code),
       ) &&
       /\b(?:AWS Lambda|Cloud Run|Cloudflare Workers|Character Sets|HTTP Status Codes|RFC 911[013]|PEP 5(?:85|94)|PEP 695)\b/i.test(
-        doc.subject,
+        doc.documentationTopic || doc.subject,
       )
     ) {
-      const source = { ...doc, catalog: doc.subject }
+      const source = { ...doc, catalog: doc.documentationTopic || doc.subject }
       const item = tableRows(source, query) ?? excerpts(source, query)
       if (item?.content && item.content.length <= 2300)
         return prepend(doc, view, item)
@@ -807,7 +807,7 @@ function prepend(doc, view, item) {
   doc.views.set(slice_id, { ...header, content })
   view.outline.unshift(header)
   if (
-    doc.indexed &&
+    (doc.indexed || doc.documentationTopic) &&
     view.outline.length > 1 &&
     view.warnings.some((w) => w.code === 'partial')
   )

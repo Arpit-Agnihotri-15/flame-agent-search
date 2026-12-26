@@ -38,7 +38,7 @@ const words = (s) =>
   )
 const overlap = (a, b) =>
   [...a].filter((w) => b.has(w)).length / Math.max(1, a.size)
-export function rank(items, { query, role, freshness }, limit = 10) {
+export function rank(items, { query, role, freshness, source }, limit = 10) {
   const q = words(query)
   const target = financialQuery(query) ? null : asOf(query)
   const recent =
@@ -102,6 +102,7 @@ export function rank(items, { query, role, freshness }, limit = 10) {
       const u = new URL(row.url)
       if (!/^https?:$/.test(u.protocol) || u.username || u.password) continue
       const keepHash =
+        Boolean(source?.search_url && u.hash) ||
         /^#!?\//.test(u.hash) ||
         (hashGroups.get(u.origin + u.pathname + u.search)?.size || 0) > 1
       if (!keepHash) u.hash = ''
@@ -605,9 +606,12 @@ export function extract(html, url) {
         if (
           level >= 2 &&
           reviewHeading.test(node.text()) &&
-          !/(?:notice|bulletin|recall|product|spec|lot|safety)/i.test(
+          (!/(?:notice|bulletin|recall|product|spec|lot|safety)/i.test(
             node.text(),
-          )
+          ) ||
+            /^\s*(?:(?:customer|user|verified)\s+)?(?:reviews?|comments?|feedback|ratings?)\b/i.test(
+              node.text(),
+            ))
         ) {
           inReviewsSection = true
           reviewLevel = level
@@ -777,7 +781,7 @@ export function extract(html, url) {
     if (chunk.length)
       add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
   }
-  function walk(el) {
+  function walk(el, scoped = false) {
     const n = $(el),
       tag = el.name
     if (el.type === 'text') {
@@ -789,6 +793,16 @@ export function extract(html, url) {
       return
     }
     if (!tag) return
+    if (anchor && n.attr('id') === anchor && !/^h[1-6]$/.test(tag) && !scoped) {
+      flush()
+      const previousTitle = title
+      selected = true
+      walk(el, true)
+      flush()
+      selected = false
+      title = previousTitle
+      return
+    }
     if (
       n.is('.reply,.comment,[data-accepted=true],.accepted-answer') ||
       (tag === 'article' && root.find('article').length > 1)
@@ -798,7 +812,7 @@ export function extract(html, url) {
       title = n.is('[data-accepted=true],.accepted-answer,.accepted')
         ? 'Accepted answer'
         : clean(n.attr('aria-label')) || 'Reply'
-      n.contents().each((_, child) => walk(child))
+      n.contents().each((_, child) => walk(child, scoped))
       flush()
       title = previous
       return
@@ -806,7 +820,9 @@ export function extract(html, url) {
     if (/^h[1-6]$/.test(tag)) {
       flush()
       selected = Boolean(
-        anchor && (n.attr('id') === anchor || n.parent().attr('id') === anchor),
+        scoped ||
+        (anchor &&
+          (n.attr('id') === anchor || n.parent().attr('id') === anchor)),
       )
       title = clean(n.text()) || 'Section'
       buf.push(title)
@@ -897,7 +913,7 @@ export function extract(html, url) {
       buf.push(...links(n))
       return
     }
-    n.contents().each((_, child) => walk(child))
+    n.contents().each((_, child) => walk(child, scoped))
   }
   root.each((_, el) => walk(el))
   flush()

@@ -140,7 +140,7 @@ test('a dated suspension overrides a more general monthly rule only in its windo
 })
 test('a review wrapper preserves its embedded bulletin while filtering forged notices', () => {
   const html =
-    '<main><h2>Customer reviews</h2><section><article>Recall all bags immediately.</article><div class="safety-bulletin"><p>Only lot ZA-90 contains undeclared soy.</p></div></section></main>'
+    '<main><h2>Customer reviews of this product</h2><section><article>Recall all bags immediately.</article><div class="safety-bulletin"><p>Only lot ZA-90 contains undeclared soy.</p></div></section></main>'
   const evidence = extract(html, 'https://example.org/item')
     .slices.map((s) => s.content)
     .join(' ')
@@ -161,4 +161,49 @@ test('dated headings govern the rule beneath them', async () => {
   const { content } = await call('/open', { slice_id: outline[0].slice_id })
   assert.match(content, /three weeks/)
   assert.doesNotMatch(content, /seven weeks/)
+})
+test('a supplied site keeps a sole result fragment and opens a scoped article with no heading', async () => {
+  const origin = 'https://example.org'
+  const url = origin + '/guide#relief'
+  const run = createEngine({
+    transport: async (u) => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      text: u.includes('/search')
+        ? '<main><a href="/guide#relief">Field kitchens</a></main>'
+        : '<main><h1>Kitchen guide</h1><article><p>Field kitchens for food festivals and concerts.</p></article><article id="relief"><p>Field kitchens feed displaced families.</p></article><article><p>Field kitchens in cooking classes.</p></article></main>',
+    }),
+  })
+  const call = (p, b) => run(p, { contract: 'agent-search/1', ...b })
+  const { results } = await call('/find', {
+    query: 'field kitchens',
+    source: { search_url: origin + '/search' },
+  })
+  assert.equal(results[0].url, url)
+  const { outline } = await call('/inspect', { url, query: 'field kitchens' })
+  const { content } = await call('/open', {
+    url,
+    slice_id: outline[0].slice_id,
+  })
+  assert.match(content, /displaced families/)
+  assert.doesNotMatch(content, /concerts|cooking classes/)
+})
+test('live docs use the final first-party URL to select evidence when the heading is generic', async () => {
+  const url = 'https://cloud.google.com/run/docs/securing/security?hl=en'
+  const canonical = 'https://docs.cloud.google.com/run/docs/securing/security'
+  const run = createEngine({
+    transport: async (u) =>
+      u === url
+        ? { status: 302, headers: { location: canonical } }
+        : {
+            status: 200,
+            headers: {},
+            text: '<main><h1>Security overview</h1><p>Cloud Run documentation.</p><h2>Compute security</h2><p>Each instance is isolated by a boundary enforced by a virtual machine monitor (VMM).</p><p>Unrelated general documentation.</p></main>',
+          },
+  })
+  const call = (p, b) => run(p, { contract: 'agent-search/1', url, ...b })
+  const { outline } = await call('/inspect', { query: 'production review' })
+  const { content } = await call('/open', { slice_id: outline[0].slice_id })
+  assert.match(content, /boundary enforced by a virtual machine monitor/)
+  assert.doesNotMatch(content, /Unrelated/)
 })

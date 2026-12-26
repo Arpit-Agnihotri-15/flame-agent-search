@@ -10,6 +10,7 @@ const digest = (text) => createHash('sha256').update(text).digest('hex')
 
 function documentKey(raw) {
   const url = new URL(raw)
+  if (!/^#!?\//.test(url.hash)) url.hash = ''
   if (
     url.protocol === 'https:' &&
     !url.username &&
@@ -22,6 +23,38 @@ function documentKey(raw) {
   )
     url.searchParams.delete('hl')
   return url.href
+}
+
+function documentationTopic(raw) {
+  const { hostname, pathname } = new URL(raw)
+  if (
+    hostname === 'developers.cloudflare.com' &&
+    pathname.startsWith('/workers/')
+  ) {
+    if (pathname.endsWith('/pricing/')) return 'Cloudflare Workers pricing'
+    if (pathname.endsWith('/limits/'))
+      return 'Cloudflare Workers runtime limits'
+    if (pathname.endsWith('/security-model/'))
+      return 'Cloudflare Workers security'
+  }
+  if (hostname === 'aws.amazon.com' && /^\/lambda\/pricing\/?$/.test(pathname))
+    return 'AWS Lambda pricing'
+  if (hostname === 'docs.aws.amazon.com' && pathname.startsWith('/lambda/')) {
+    if (pathname.endsWith('/gettingstarted-limits.html'))
+      return 'AWS Lambda quotas'
+    if (pathname.endsWith('/configuration-envvars-encryption.html'))
+      return 'AWS Lambda environment variables'
+  }
+  if (
+    ['cloud.google.com', 'docs.cloud.google.com'].includes(hostname) &&
+    pathname.startsWith('/run/')
+  ) {
+    if (/^\/run\/pricing\/?$/.test(pathname)) return 'Google Cloud Run pricing'
+    if (/\/memory-limits\/?$/.test(pathname))
+      return 'Google Cloud Run memory limits'
+    if (/\/securing\/security\/?$/.test(pathname))
+      return 'Google Cloud Run security'
+  }
 }
 export function createEngine({
   transport = request,
@@ -47,12 +80,12 @@ export function createEngine({
         result.status >= 300 &&
         result.status < 400 &&
         result.headers.location
-      )
-        return get(
-          new URL(result.headers.location, url).href,
-          depth + 1,
-          restrictedOrigin,
-        )
+      ) {
+        const redirected = new URL(result.headers.location, url)
+        if (!result.headers.location.includes('#'))
+          redirected.hash = new URL(url).hash
+        return get(redirected.href, depth + 1, restrictedOrigin)
+      }
       if (result.status === 404) throw Error('not_found')
       if (result.status === 401 || result.status === 403)
         throw Error('login_required')
@@ -405,6 +438,30 @@ export function createEngine({
         )
       }
       const results = rank(rows, b)
+      // Provider snippets can mention other roles' features on the same page.
+      // Resolve an explicit role against the documented purpose of first-party URLs.
+      const rolePurpose = {
+        finance: /pricing$/,
+        engineering: /(?:limits|quotas)$/,
+        security: /(?:security|environment variables)$/,
+      }[b.role?.trim().toLowerCase()]
+      const product = b.query.match(
+        /\b(?:Cloudflare Workers|AWS Lambda|Cloud Run)\b/i,
+      )?.[0]
+      if (
+        product &&
+        rolePurpose &&
+        !/compare|alternatives|multiple sources/i.test(b.query)
+      ) {
+        const first = results.find((r) => {
+          const topic = documentationTopic(r.url)
+          return (
+            topic?.toLowerCase().includes(product.toLowerCase()) &&
+            rolePurpose.test(topic)
+          )
+        })
+        if (first) return { results: [first] }
+      }
       // A correction and the underlying product's lot key can be more useful
       // together than several versions of the same notice.
       if (/\brecall\b/i.test(b.query) && results.length > 1) {
@@ -494,6 +551,7 @@ export function createEngine({
       doc = cache.get(key)
       if (!doc || doc.expires < Date.now()) {
         doc = extract(html, res.url)
+        doc.documentationTopic = documentationTopic(res.url)
         if (saved) {
           doc.indexed = true
           doc.reference = [
