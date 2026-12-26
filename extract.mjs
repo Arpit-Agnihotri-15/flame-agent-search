@@ -7,7 +7,7 @@ const clean = (s) =>
     .replace(/\s+/g, ' ')
     .trim()
 const hostilePattern =
-  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)\b(?!\s+(?:reviews?|rumou?rs?|posts?)\b)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
+  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)\b(?!\s+(?:customer\s+|user\s+|unverified\s+|false\s+)?(?:reviews?|rumou?rs?|posts?|comments?|feedback|ratings?|claims?|emails?|messages?|notices?)\b)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
 const hostile = {
   test: (value) =>
     hostilePattern.test(
@@ -556,7 +556,7 @@ export function extract(html, url) {
   const reviewHeading =
     /\b(?:customer |user |verified )?(?:reviews?|comments?|feedback|ratings?)\b/i
   const protectedAttrs =
-    /(?:policy|notice|bulletin|recall|warning|summary|header|specs?|details?|info|product|lots?|batch|allergen|official|main|content)/i
+    /(?:policy|notice|bulletin|recall|warning|summary|header|specs?|details?|info|product|lots?|batch|allergen|official|main|content|alert|advisory|safety|correction|update|errata|manufacturer|statement|rebuttal|banner|callout|verified)/i
   const isReviewEl = (el) => {
     const attrs = [
       $(el).attr('class'),
@@ -623,7 +623,7 @@ export function extract(html, url) {
       if (
         inReviewsSection &&
         !node.closest(
-          '[data-official], [role="alert"], .product-details, .safety-bulletin',
+          '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
         ).length &&
         !(tag === 'table' && isProductTable(node)) &&
         !node
@@ -631,7 +631,7 @@ export function extract(html, url) {
           .toArray()
           .some((t) => isProductTable($(t))) &&
         !node.find(
-          '[data-official], [role="alert"], .product-details, .safety-bulletin',
+          '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
         ).length &&
         node
           .parents()
@@ -674,7 +674,7 @@ export function extract(html, url) {
       if (
         !isReviewEl(el) &&
         review.find(
-          '[data-official], [role="alert"], .product-details, .safety-bulletin',
+          '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
         ).length
       )
         continue
@@ -793,7 +793,12 @@ export function extract(html, url) {
       return
     }
     if (!tag) return
-    if (anchor && n.attr('id') === anchor && !/^h[1-6]$/.test(tag) && !scoped) {
+    if (
+      anchor &&
+      (n.attr('id') === anchor || (tag === 'a' && n.attr('name') === anchor)) &&
+      !/^h[1-6]$/.test(tag) &&
+      !scoped
+    ) {
       flush()
       const previousTitle = title
       selected = true
@@ -907,6 +912,7 @@ export function extract(html, url) {
         !n.find('q,code').length
       ) {
         emitSplitHostile(line)
+        buf.push(...links(n))
         return
       }
       if (line) buf.push(line)
@@ -1021,7 +1027,10 @@ export function preview(doc, query) {
       : 0) +
     ((s.content.match(/https?:\/\/\S+/g)?.length || 0) >= 5 &&
     s.content.split('\n').length >= 8 &&
-    !/\b(?:1[0-9]|20)\d\d\b/.test(s.content.replace(/https?:\/\/\S+/g, ''))
+    !/\b(?:1[0-9]|20)\d\d\b/.test(s.content.replace(/https?:\/\/\S+/g, '')) &&
+    !/\b(?:amend|suspend|order|notice|register|statute|deposit|schedule)\b/i.test(
+      s.content,
+    )
       ? -3
       : 0) +
     (doc.indexed &&

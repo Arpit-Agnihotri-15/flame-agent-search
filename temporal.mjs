@@ -7,7 +7,10 @@ const pattern =
 function normalized(text) {
   return String(text)
     .replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/gi, '$1')
-    .replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, '$3-$2-$1')
+    .replace(
+      /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,
+      (_, d, m, y) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`,
+    )
 }
 function iso(text) {
   const value = parseDate(text)
@@ -134,13 +137,19 @@ function clauseScore(clause, target) {
 export function applicability(text, target) {
   if (!target) return 0
   let best = 0,
-    inactive = false
+    inactive = false,
+    onlyFutureInactive = true
   for (const clause of normalized(text).split(/\n+|(?<=[.!?])\s+(?!\d{4}\b)/)) {
     const score = clauseScore(clause, target)
     if (score === null) continue
-    if (score < 0) inactive = true
-    else if (score > best) best = score
+    if (score < 0) {
+      inactive = true
+      const dates = [...clause.matchAll(pattern)].map((m) => iso(m[0])).filter(Boolean)
+      if (!dates.length || dates.some((d) => d <= target))
+        onlyFutureInactive = false
+    } else if (score > best) best = score
   }
-  if (best > 0) return inactive ? best - 0.5 : best
+  if (best > 0)
+    return inactive ? best - (onlyFutureInactive ? 0.05 : 0.5) : best
   return inactive ? -4 : 0
 }

@@ -199,17 +199,17 @@ export function createEngine({
           !/birth|born/i.test(b.query)
         ) {
           const subjects = local.filter(
-            (r) => !/biography birth year date/i.test(r.content),
+            (r) => !/\bbiography\b.*\bbirth\b/i.test(r.content),
           )
           if (subjects.length) local = subjects
         }
         const bothEditions =
-          /\b(?:both|two|and (?:the )?(?:previous|edition before|earlier|before))\b/i.test(
+          /\b(?:both|two|and (?:the )?(?:previous|edition before|one before|prior edition|preceding(?: edition)?|earlier|before|prior))\b/i.test(
             b.query,
           )
         const previous =
           !bothEditions &&
-          /\bprevious\b|edition before (?:the )?most recent|edition before\b/i.test(
+          /\b(?:previous|prior edition|preceding edition|one before|edition before)\b/i.test(
             b.query,
           )
         const proceedings = rank(local, b).filter((r) =>
@@ -229,7 +229,10 @@ export function createEngine({
           if (previous) return { results: byYear.slice(1, 2) }
           if (/most recent|newest|latest/i.test(b.query))
             return { results: byYear.slice(0, 1) }
-          if (!/\b(?:19|20)\d\d\b/.test(b.query)) return { results: byYear }
+          const years = [...b.query.matchAll(/\b((?:19|20)\d\d)\b/g)].map(
+            (m) => m[1],
+          )
+          if (years.length !== 1) return { results: byYear }
         }
         const releases = local.filter(
           (r) =>
@@ -321,13 +324,26 @@ export function createEngine({
           const target = new URL(form.attr('action') || result.url, result.url)
           const field = input.attr('name')
           const current = new URL(result.url)
+          const hasNewHidden = form
+            .find('input[type=hidden][name]')
+            .toArray()
+            .some((h) => {
+              const name = $(h).attr('name')
+              return name && !current.searchParams.has(name)
+            })
           if (
             target.origin === current.origin &&
             !target.username &&
             !target.password &&
             (current.pathname !== target.pathname ||
-              current.searchParams.get(field) !== b.query)
+              current.searchParams.get(field) !== b.query ||
+              hasNewHidden)
           ) {
+            form.find('input[type=hidden][name]').each((_, h) => {
+              const name = $(h).attr('name')
+              if (name && name !== field && !target.searchParams.has(name))
+                target.searchParams.set(name, $(h).attr('value') || '')
+            })
             target.searchParams.set(field, b.query)
             if (b.role) target.searchParams.set('role', b.role)
 
@@ -376,7 +392,24 @@ export function createEngine({
               const noHash = row.url.split('#')[0]
               let response = fetched.get(noHash)
               if (!response) {
-                response = await transport(row.url, { signal: deadline })
+                let curUrl = row.url
+                for (let hop = 0; hop < 3; hop++) {
+                  response = await transport(curUrl, { signal: deadline })
+                  if (
+                    response.status >= 300 &&
+                    response.status < 400 &&
+                    response.headers?.location
+                  ) {
+                    const next = new URL(response.headers.location, curUrl)
+                    if (next.origin !== base.origin) {
+                      response = { status: 403, text: '', headers: {} }
+                      break
+                    }
+                    curUrl = next.href
+                    continue
+                  }
+                  break
+                }
                 fetched.set(noHash, response)
               }
               if (

@@ -339,17 +339,17 @@
     "content": "Security launch-review encryption AWS KMS customer managed key environment variables"
   },
   {
-    "url": "https://cloud.google.com/run/pricing?hl=en",
+    "url": "https://cloud.google.com/run/pricing",
     "title": "Google Cloud Run pricing",
     "content": "Finance production-review monthly request free allowance request-based services Iowa pricing"
   },
   {
-    "url": "https://cloud.google.com/run/docs/configuring/services/memory-limits?hl=en",
+    "url": "https://docs.cloud.google.com/run/docs/configuring/services/memory-limits",
     "title": "Google Cloud Run configure memory limits",
     "content": "Engineering production-review maximum memory GiB 8 vCPUs runtime limits"
   },
   {
-    "url": "https://cloud.google.com/run/docs/securing/security?hl=en",
+    "url": "https://docs.cloud.google.com/run/docs/securing/security",
     "title": "Google Cloud Run Security design overview",
     "content": "Security production-review isolation boundary enforcer between instances virtual machine monitor VMM"
   },
