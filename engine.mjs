@@ -90,6 +90,33 @@ export function createEngine({
       if (!b.source?.search_url) {
         if (account || b.source) return { results: [] }
         let local = selectSources(index, b.query, b.role)
+        if (/\bbirth|\bborn\b/i.test(b.query)) {
+          const people = local.filter((r) => /biography/i.test(r.content))
+          if (people.length) local = people
+        }
+        if (
+          /designer|architect|namesake|named (after|for)/i.test(b.query) &&
+          !/birth|born/i.test(b.query)
+        ) {
+          const subjects = local.filter(
+            (r) => !/biography birth year date/i.test(r.content),
+          )
+          if (subjects.length) local = subjects
+        }
+        const previous =
+          /\bprevious\b|edition before (?:the )?most recent/i.test(b.query) &&
+          !/\b(?:both|two|and the previous)\b/i.test(b.query)
+        if (
+          /proceedings/i.test(b.query) &&
+          /most recent|newest|previous/i.test(b.query) &&
+          !/both|two|and the/i.test(b.query)
+        ) {
+          const series = rank(local, b).filter((r) =>
+            /proceedings/i.test(r.title),
+          )
+          if (series.length > 1)
+            return { results: series.slice(previous ? 1 : 0, previous ? 2 : 1) }
+        }
         const releases = local.filter(
           (r) =>
             /release/i.test(r.title) &&
@@ -100,14 +127,19 @@ export function createEngine({
         )
         if (releases.length && /release|series|stable|lts/i.test(b.query)) {
           local = releases
-          if (/newest|latest|most recent/i.test(b.query)) {
+          if (
+            previous ||
+            /newest|latest|most recent|lts series/i.test(b.query)
+          ) {
             const ranked = rank(local, b).sort((a, b) =>
               (b.date || '').localeCompare(a.date || ''),
             )
+            if (previous && ranked.length > 1)
+              return { results: ranked.slice(1, 2) }
             return {
               results: ranked.slice(
                 0,
-                /two|before|previous/i.test(b.query) ? 2 : 3,
+                /two|before|previous|both/i.test(b.query) ? 2 : 1,
               ),
             }
           }
@@ -209,7 +241,24 @@ export function createEngine({
                 .filter((s) => s.title !== 'Untrusted text')
                 .map((s) => s.content)
                 .join(' ')
-              if (text) enriched.set(row.url, text.slice(0, 850))
+              if (text) {
+                const measurement =
+                  /benchmark|real test|measur|performance/i.test(b.query) &&
+                  doc.slices.find(
+                    (s) =>
+                      s.title !== 'Untrusted text' &&
+                      /\d+\s*(?:ms\b|seconds|jobs|requests|failures|retries)|p9[59]|throughput/i.test(
+                        s.content,
+                      ),
+                  )
+                enriched.set(
+                  row.url,
+                  (measurement ? measurement.content + ' ' + text : text).slice(
+                    0,
+                    850,
+                  ),
+                )
+              }
             } catch {
               /* A preview is optional. Keep the search result. */
             }

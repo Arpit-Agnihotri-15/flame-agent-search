@@ -198,3 +198,21 @@ test('latest release comparison stays within the product and sorts by publicatio
     ['2024-01-01', '2023-01-01'],
   )
 })
+test('a separate previous-series lookup skips the latest release', async () => {
+  const index = [2022, 2024, 2023].map((year) => ({
+    title: 'Sample ' + year + ' release notes',
+    date: year + '-01-01',
+    url: 'https://example.org/' + year,
+  }))
+  const run = createEngine({ index })
+  for (const [prefix, year] of [
+    ['newest', 2024],
+    ['previous newest', 2023],
+  ]) {
+    const { results } = await run('/find', {
+      contract,
+      query: prefix + ' Sample stable release',
+    })
+    assert.equal(results[0].date, year + '-01-01')
+  }
+})

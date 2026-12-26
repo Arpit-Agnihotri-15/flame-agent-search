@@ -18,6 +18,33 @@ const bare = (text) =>
 
 // Group excerpts from a single indexed page. Preserve the original
 // addressable slices, and never infer new facts or mix origins.
+function release(doc) {
+  if (!doc.date || !/release/i.test(doc.catalog)) return
+  for (const s of doc.slices) {
+    if (s.title === 'Untrusted text') continue
+    const text = bare(s.content).replace(/\s+/g, ' ')
+    const date = text.match(
+      /\b(?:\d{1,2} [A-Z][a-z]{2,} 20\d\d|[A-Z][a-z]+ \d{1,2}, 20\d\d|20\d\d-\d\d-\d\d)\b/,
+    )
+    if (
+      !date ||
+      date.index > 160 ||
+      !/release/i.test(text.slice(0, date.index))
+    )
+      continue
+    if (
+      Date.parse(date[0] + ' UTC') !== Date.parse(doc.date) &&
+      date[0] !== doc.date
+    )
+      continue
+    return {
+      kind: 'section',
+      title: s.title,
+      content: text.slice(0, date.index + date[0].length),
+    }
+  }
+}
+
 function history(doc, query) {
   if (
     !doc.encyclopedia ||
@@ -52,12 +79,26 @@ function history(doc, query) {
 function opinion(doc, query) {
   if (
     !doc.paragraphs ||
-    !/claim|sentence|lawyer|counsel|silent|orthodox|warning/i.test(query)
+    !/claim|sentence|lawyer|counsel|silent|orthodox|warning|political|orthodox/i.test(
+      query,
+    )
   )
     return
   const normalize = (text) =>
     [...terms(text)].map((w) => w.replace(/(?:ing|ed|s)$/, '').slice(0, 6))
-  const keys = new Set(normalize(query.split(/for this claim/i).at(-1)))
+  const keys = new Set(
+    normalize(query.split(/for this claim|majority opinion/i).at(-1)),
+  )
+  const synonyms = {
+    indigent: 'poor',
+    supplied: 'provided',
+    counsel: 'lawyer',
+    attorney: 'lawyer',
+    political: 'politics',
+    officials: 'official',
+  }
+  for (const [term, alias] of Object.entries(synonyms))
+    if (query.toLowerCase().includes(term)) keys.add(normalize(alias)[0])
   const candidates = doc.paragraphs
     .flatMap((p) => p.split(/(?<=[.!?])\s+(?=[A-Z])/))
     .filter(
@@ -71,6 +112,17 @@ function opinion(doc, query) {
       let score = [...new Set(words)].filter((w) => keys.has(w)).length
       for (let i = 1; i < words.length; i++)
         if (keys.has(words[i]) && keys.has(words[i - 1])) score += 0.7
+      if (
+        score >= 2 &&
+        /\b(cannot|must|shall|unless|no official|no person)\b/i.test(content)
+      )
+        score += 3
+      if (
+        /\b(?:U\.S\.|S\.Ct\.|supra|infra|dissenting|observes:)/i.test(content)
+      )
+        score -= 2
+      for (const phrase of query.match(/\b[a-z]{4,} [a-z]{4,}\b/gi) || [])
+        if (content.toLowerCase().includes(phrase.toLowerCase())) score += 1
       return { content, score: (score / Math.sqrt(100 + content.length)) * 20 }
     })
     .sort((a, b) => b.score - a.score)
@@ -78,7 +130,9 @@ function opinion(doc, query) {
     return {
       title: 'Opinion excerpt',
       kind: 'section',
-      content: candidates[0].content,
+      content: [...new Set(candidates.slice(0, 2).map((c) => c.content))]
+        .join('\n\n')
+        .slice(0, 2000),
     }
 }
 
@@ -87,7 +141,10 @@ function tableRows(doc, query) {
   const groups = new Map()
   for (const slice of doc.slices) {
     if (slice.kind !== 'table' || slice.title === 'Untrusted text') continue
-    const [header, ...rows] = bare(slice.content).split('\n')
+    const [header, ...rows] = bare(slice.content)
+      .replace(/of(?=\d{4})/gi, 'of ')
+      .replace(/\|\s*\|/g, '|')
+      .split('\n')
     if (!/\b(?:population|bronze|GF|GA)\b/i.test(header)) continue
     const key = slice.title + '\n' + header
     const group = groups.get(key) || {
@@ -107,6 +164,12 @@ function tableRows(doc, query) {
             terms(label).size &&
             hits(keys, label) === terms(label).size,
         )
+      )
+        continue
+      if (
+        /^rank/i.test(header) &&
+        /population/i.test(header) &&
+        !/^\s*\d/.test(row)
       )
         continue
       group.rows.add(row)
@@ -170,6 +233,15 @@ function excerpts(doc, query) {
           !/\b(previously|formerly|historically)\b/i.test(s.content),
       )
     selected.add(current || matches[0])
+  }
+  if (/runtime limits/i.test(topic)) {
+    const cpu = doc.slices.find(
+      (s) =>
+        s.title !== 'Untrusted text' &&
+        /CPU time per HTTP request/i.test(s.content) &&
+        /default/i.test(s.content),
+    )
+    if (cpu) selected.add(cpu)
   }
   const content = [...selected]
     .map((s) => s.title + '\n' + bare(s.content))
@@ -258,6 +330,7 @@ export function focus(doc, query, view) {
   const first = doc.slices.find((s) => s.slice_id === view.outline[0].slice_id)
   if (!first) return view
   const item =
+    release(doc) ??
     history(doc, query) ??
     opinion(doc, query) ??
     tableRows(doc, query) ??

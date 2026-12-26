@@ -13,6 +13,43 @@ const call = (path, fields) =>
 // or checks are imported by the server.
 const extraChecks = [
   [
+    'Explorer birth',
+    'Explorer who gave his name to the longest river entirely within British Columbia birth date',
+    /Simon Fraser/,
+    [/1776/],
+  ],
+  [
+    'Astrophysicist birth',
+    'birth year of the astrophysicist Chandra X-ray Observatory named for',
+    /Chandrasekhar/,
+    [/1910/],
+  ],
+  [
+    'Architect birth',
+    'birth year of the architect who designed the Louvre Pyramid',
+    /Pei/,
+    [/1917/],
+  ],
+  [
+    'Bridge designer birth',
+    'birth year of the original Brooklyn Bridge designer',
+    /Roebling/,
+    [/1806/],
+  ],
+  [
+    'Legal standard',
+    'Gideon Wainwright majority opinion indigent fair trial counsel supplied',
+    /Gideon/,
+    [/assured a fair trial/],
+  ],
+  [
+    'Court rule',
+    'West Virginia State Board Education Barnette majority opinion rule officials political orthodoxy',
+    /Barnette/,
+    [/orthodox in politics/],
+  ],
+
+  [
     'Canadian census',
     '2016 Canadian census Saskatchewan population change',
     /Canadian census/,

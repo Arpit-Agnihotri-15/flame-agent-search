@@ -128,6 +128,20 @@ export function rank(items, { query, role, freshness }) {
       const audienceScore = audience
         ? (audience.test(title) ? 3 : 0) + (audience.test(text) ? 1.5 : 0)
         : 0
+      const specific = [
+        [
+          /festival|event/i,
+          /crowd|large event|open.air|food vendor|catering|concert/i,
+        ],
+        [
+          /relief|disaster/i,
+          /deploy|mass feeding|evacuee|displaced|shelter|humanitarian/i,
+        ],
+        [
+          /course|education/i,
+          /train|teaching|workshop|lesson|community cook|classroom/i,
+        ],
+      ].find(([intent]) => intent.test(role || ''))?.[1]
       const relevance = overlap(q, terms)
       const primary =
         /\b(court opinion|judgment|statute|safety notice|official bulletin|ruling)\b/i.test(
@@ -152,6 +166,7 @@ export function rank(items, { query, role, freshness }) {
       const score =
         (recent && relevance ? editionWeight(title) : 0) +
         audienceScore +
+        (specific?.test(text) && overlap(q, terms) > 0 ? 4 : 0) +
         (/recall|lot\b/i.test(query) &&
         /recall|safety bulletin|affected lots/i.test(text) &&
         !/reviews?/i.test(title)
