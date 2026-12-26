@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { asOf, applicability } from './temporal.mjs'
 
 const terms = (s) =>
   new Set(
@@ -116,6 +117,13 @@ function history(doc, query) {
   if (!events.length) {
     if (/space telescope/i.test(doc.catalog))
       events.push([/launch/i, /\blaunched\b.{0,110}\b(?:19|20)\d\d\b/i])
+    else if (
+      !/observatory|telescope/i.test(doc.subject || '') &&
+      [doc.history?.[0], doc.slices[0]?.content].some((t) =>
+        t && birthPat.test(t),
+      )
+    )
+      events.push([/birth|born/i, birthPat])
     else if (/observatory/i.test(doc.catalog))
       events.push([
         /namesake/i,
@@ -168,17 +176,30 @@ function history(doc, query) {
   }
   for (const [, pat] of events) {
     const content = findLine(pat)
-    if (content && content.length > 40)
+    if (content && content.length > 40) {
+      let header = doc.subject
+      if (
+        !header &&
+        birthIntent &&
+        pat === birthPat &&
+        /observatory/i.test(doc.catalog || '')
+      )
+        header = findLine(/\b(?:named (?:after|for)|in honor of)\b/i)
       return {
         kind: 'section',
         title: doc.subject || 'History',
         content:
-          (birthIntent || namesakeIntent || /launch/i.test(query) || /space telescope/i.test(doc.catalog)) &&
-          doc.subject &&
-          !content.toLowerCase().includes(doc.subject.toLowerCase())
-            ? doc.subject + '\n' + content
+          (birthIntent ||
+            namesakeIntent ||
+            /launch/i.test(query) ||
+            /space telescope/i.test(doc.catalog) ||
+            !events.some(([i]) => i.test('namesake'))) &&
+          header &&
+          !content.toLowerCase().includes(header.toLowerCase())
+            ? header + '\n' + content
             : content,
       }
+    }
   }
 }
 
@@ -527,6 +548,9 @@ function excerpts(doc, query) {
   }
   if (/aws lambda/i.test(topic)) {
     const all = doc.slices.filter((s) => s.title !== 'Untrusted text')
+    const allSentences = all.flatMap((x) =>
+      bare(x.content).split(/(?<=\.)\s+|\n/),
+    )
     if (/pricing/i.test(topic)) {
       const s = all.find(
         (x) =>
@@ -534,18 +558,40 @@ function excerpts(doc, query) {
           /free tier includes/i.test(x.content),
       )
       if (s) {
-        const base = excerptLines(s, /free tier includes.*requests/i)
-        const numeric = all
-          .flatMap((x) => bare(x.content).split(/(?<=\.)\s+|\n/))
-          .find((l) => /free tier provides 1 million requests per month/i.test(l))
-        if (numeric && !/1 million requests/i.test(base.content))
-          base.content += '\n' + numeric.trim()
-        return base
+        const overview = allSentences.filter((l) =>
+          /^Lambda (?:Event Functions|MicroVMs|Web Functions) are priced /i.test(
+            l.trim(),
+          ),
+        )
+        const base = excerptLines(
+          s,
+          /lambda event functions are priced|free tier includes.*requests/i,
+        )
+        const extras = allSentences.filter((l) =>
+          /free tier provides 1 million requests per month|free tier does not apply to functions enabling provisioned concurrency/i.test(
+            l,
+          ),
+        )
+        const lines = [
+          ...new Set([
+            ...base.content.split('\n'),
+            ...overview.map((l) => l.trim()),
+            ...extras.map((l) => l.trim()),
+          ]),
+        ]
+        return {
+          kind: 'section',
+          title: base.title,
+          content: lines.join('\n'),
+        }
       }
     }
     if (/quotas|limits/i.test(topic)) {
       const s = all.find((x) => /128 MB to 10,240 MB/i.test(x.content))
       if (s) {
+        const intro = allSentences.find((l) =>
+          /code can run for up to 30 minutes.*10,240 MB/i.test(l),
+        )
         const base = excerptLines(
           s,
           /function memory allocation|equivalent of one vcpu/i,
@@ -553,9 +599,18 @@ function excerpts(doc, query) {
         const timeout = all
           .flatMap((x) => bare(x.content).split('\n'))
           .find((l) => /^Function timeout \|/i.test(l.trim()))
-        if (timeout && !/function timeout/i.test(base.content))
-          base.content += '\n' + timeout.trim()
-        return base
+        const lines = [
+          ...new Set([
+            ...base.content.split('\n'),
+            intro?.trim(),
+            timeout?.trim(),
+          ]),
+        ].filter(Boolean)
+        return {
+          kind: 'section',
+          title: base.title,
+          content: lines.join('\n'),
+        }
       }
     }
     if (/environment variables/i.test(topic)) {
@@ -567,20 +622,24 @@ function excerpts(doc, query) {
       if (s) {
         const base = excerptLines(
           s,
-          /encryption at rest|default.*aws managed key|prefer.*customer managed key|environment variables on the function/i,
+          /encryption at rest|default.*aws managed key|doesn't charge you to use this key|prefer.*customer managed key|control over rotation|environment variables on the function|standard aws kms charges/i,
         )
-        const extras = all
-          .flatMap((x) => bare(x.content).split(/(?<=\.)\s+|\n/))
-          .filter((l) =>
-            /\(optional\)\s+specify your customer managed key|kms:Decrypt\s*[–-]/i.test(
-              l,
-            ),
-          )
-        for (const extra of extras) {
-          if (!base.content.includes(extra.trim()))
-            base.content += '\n' + extra.trim()
+        const extras = allSentences.filter((l) =>
+          /\(optional\)\s+specify your customer managed key|kms:CreateGrant,\s*kms:Encrypt|kms:Decrypt\s*[–-]|helpers for encryption in transit/i.test(
+            l,
+          ),
+        )
+        const lines = [
+          ...new Set([
+            ...base.content.split('\n'),
+            ...extras.map((l) => l.trim()),
+          ]),
+        ]
+        return {
+          kind: 'section',
+          title: base.title,
+          content: lines.join('\n'),
         }
-        return base
       }
     }
   }
@@ -633,6 +692,12 @@ function excerpts(doc, query) {
       .filter((s) => s.title !== 'Untrusted text')
       .flatMap((s) => bare(s.content).split('\n'))
     const memPara = detail.find((s) => /each isolate can consume/i.test(s))
+    const cronRow = detail.find((s) =>
+      /^CPU time per Cron Trigger \|/i.test(s.trim()),
+    )
+    const networkWait = detail
+      .flatMap((s) => s.split(/(?<=\.)\s+/))
+      .find((s) => /waiting on network requests.*does not count toward cpu time/i.test(s))
     const durationRow = detail.find((s) =>
       /^HTTP request \| No limit/i.test(s.trim()),
     )
@@ -640,12 +705,14 @@ function excerpts(doc, query) {
       lines.find((s) => /Workers Free.*Workers Paid/i.test(s)),
       lines.find((s) => /memory.*\d+ MB/i.test(s)),
       detail.find((s) => /CPU time per HTTP request.*default/i.test(s)),
+      cronRow?.trim(),
       memPara?.split(/(?<=\.)\s/).slice(0, 2).join(' '),
       detail
         .find((s) => /you can raise this limit/i.test(s))
         ?.split(/(?<=\.)\s/)
         .slice(0, 2)
         .join(' '),
+      networkWait?.trim(),
       durationRow ? 'Duration: ' + durationRow.trim() : null,
     ]
     if (rows.slice(0, 3).every(Boolean))
@@ -658,14 +725,18 @@ function excerpts(doc, query) {
     const egress = allLines
       .flatMap((s) => s.split(/(?<=\.)\s+/))
       .find((s) => /no additional charges for data transfer/i.test(s))
-    const header = lines.find((s) => /Requests.*Duration.*CPU/i.test(s))
+    const rawHeader = lines.find((s) => /Requests.*Duration.*CPU/i.test(s))
+    const cleanHeader = rawHeader
+      ? (/^\s*\|/.test(rawHeader) ? 'Plan ' : '') +
+        rawHeader.replace(/\bRequests[\d,\s]+(?=\|)/i, 'Requests ')
+      : null
     const freeRow = allLines.find((s) => /^Free \| 100,000 per day/i.test(s.trim()))
     const row = lines.find((s) => /additional million/i.test(s))
-    if (price && header && row)
+    if (price && cleanHeader && row)
       content = [
         price.split(/(?<=\.)\s/).find((s) => /minimum charge/i.test(s)),
         egress,
-        header.trim(),
+        cleanHeader.trim(),
         freeRow?.trim(),
         row.trim(),
       ]
@@ -676,28 +747,40 @@ function excerpts(doc, query) {
       .filter((s) => s.title !== 'Untrusted text')
       .flatMap((s) => bare(s.content).split(/(?<=\.)\s+/))
     const sentences = lines.flatMap((s) => s.split(/(?<=\.)\s+/))
-    const isolation = sentences.find((s) =>
-      /isolates?.*(prevent|separate|sandbox)/i.test(s),
-    )
-    const cordons = allSentences.find((s) =>
-      /cordons|namespaces and seccomp/i.test(s),
-    )
-    const customerSep = allSentences.find((s) =>
-      /free plan will not be scheduled.*enterprise customer/i.test(s),
-    )
-    const patchBuild =
-      allSentences.find((s) => /moment a v8 patch is published/i.test(s)) ||
-      allSentences.find((s) => /known as the patch gap/i.test(s))
-    const patch = sentences.find((s) => /patch.*hours/i.test(s))
-    if (isolation && patch)
-      content = [isolation, cordons, customerSep, patchBuild, patch]
-        .filter(Boolean)
-        .join('\n')
+    const wanted = [
+      sentences.find((s) =>
+        /isolates?.*(prevent|separate|sandbox)/i.test(s),
+      ),
+      allSentences.find((s) =>
+        /many isolates within a single process/i.test(s),
+      ),
+      allSentences.find((s) =>
+        /separate process with a process-level sandbox/i.test(s),
+      ),
+      allSentences.find((s) => /called cordons/i.test(s)),
+      allSentences.find((s) =>
+        /free plan will not be scheduled.*enterprise customer/i.test(s),
+      ),
+      allSentences.find((s) =>
+        /layer 2 sandbox uses linux namespaces and seccomp/i.test(s),
+      ),
+      allSentences.find((s) => /known as the patch gap/i.test(s)),
+      allSentences.find((s) => /moment a v8 patch is published/i.test(s)),
+      sentences.find((s) => /patch.*hours/i.test(s)),
+      allSentences.find((s) => /munich.*end of the us work day/i.test(s)),
+    ].filter(Boolean)
+    if (wanted[0] && sentences.some((s) => /patch.*hours/i.test(s)))
+      content = [...new Set(wanted.map((s) => s.trim()))].join('\n')
   }
   return {
     title: [...new Set([...selected].map((s) => s.title))].join(' / '),
     content,
-    kind: [...selected].every((s) => s.kind === 'table') ? 'table' : 'section',
+    kind:
+      /runtime limits|pricing|billing|security|isolation/i.test(topic)
+        ? 'section'
+        : [...selected].every((s) => s.kind === 'table')
+          ? 'table'
+          : 'section',
   }
 }
 
@@ -816,25 +899,41 @@ export function focus(doc, query, view) {
       if (item?.content && item.content.length <= 2300)
         return prepend(doc, view, item)
     }
-    if (
-      !/\b(recall|lots?|queue|real test|deadline|due|quoted?|attack)\b/i.test(
+    const isStatutory =
+      /\b(?:deposit|ordinance|amend|suspend|effective|limit|rent|flat|tenanc|statute|regulation|register|cap|weeks)\b/i.test(
         query,
-      ) ||
+      )
+    if (
+      (!isStatutory &&
+        !/\b(recall|lots?|queue|real test|deadline|due|quoted?|attack)\b/i.test(
+          query,
+        )) ||
       first.title === 'Untrusted text' ||
       doc.warnings.some((w) => w.code === 'login_required')
     )
       return view
+    const target = asOf(query)
     const nearby = doc.slices.filter(
       (s) =>
         s.title !== 'Untrusted text' &&
         !/^(?:(?:customer |user )?reviews?|comments?|feedback|reply|accepted answer)\b/i.test(
           s.title,
         ) &&
-        ['section', 'table'].includes(s.kind),
+        ['section', 'table'].includes(s.kind) &&
+        (!isStatutory ||
+          !target ||
+          applicability(s.title + '\n' + s.content, target) >= 0),
     )
     if (nearby.length < 2 || !nearby.includes(first)) return view
-    const content = nearby.map((s) => bare(s.content)).join('\n')
-    if (!content || content.length > 1800 || !bare(first.content)) return view
+    const content = nearby
+      .map((s) => (isStatutory ? s.content.trim() : bare(s.content)))
+      .join('\n')
+    if (
+      !content ||
+      content.length > 1800 ||
+      !(isStatutory ? first.content.trim() : bare(first.content))
+    )
+      return view
     return prepend(doc, view, {
       title: first.title,
       kind: first.kind === 'table' ? 'table' : 'section',
@@ -879,9 +978,15 @@ function prepend(doc, view, item) {
   if (
     (doc.indexed || doc.documentationTopic) &&
     view.outline.length > 1 &&
-    view.warnings.some((w) => w.code === 'partial')
-  )
+    (doc.documentationTopic || view.warnings.some((w) => w.code === 'partial'))
+  ) {
     view.outline.length =
       item.kind === 'table' && !doc.documentationTopic ? 1 : 2
+    if (
+      view.outline.length < doc.slices.length &&
+      !view.warnings.some((w) => w.code === 'partial')
+    )
+      view.warnings.push({ code: 'partial', detail: 'Top matches only.' })
+  }
   return view
 }

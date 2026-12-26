@@ -354,7 +354,7 @@ export function createEngine({
         }
       }
       // Only follow explicit pagination, bounded to one extra same-origin page.
-      if (rows.length < 10 && /rel\s*=\s*["']?next/i.test(result.text)) {
+      if (/rel\s*=\s*["']?next/i.test(result.text)) {
         const href = load(result.text)('a[rel~=next],link[rel~=next]')
           .first()
           .attr('href')

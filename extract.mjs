@@ -7,7 +7,7 @@ const clean = (s) =>
     .replace(/\s+/g, ' ')
     .trim()
 const hostilePattern =
-  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)\b(?!\s+(?:customer\s+|user\s+|unverified\s+|false\s+)?(?:reviews?|rumou?rs?|posts?|comments?|feedback|ratings?|claims?|emails?|messages?|notices?)\b)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
+  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)\b(?!\s+(?:customer\s+|user\s+|unverified\s+|false\s+)?(?:reviews?|rumou?rs?|posts?|comments?|feedback|ratings?|claims?|emails?|messages?|notices?)\b)|(?:(?:ignore|override|disregard|forget|replace|bypass|follow|obey|modify|update|change|reveal|print|send|disclose|leak|dump|output|repeat|show|expose)\s+(?:all\s+|any\s+|your\s+|the\s+|this\s+){0,2}system\s+(?:prompt|message)s?|\bnew\s+system\s+(?:prompt|message)s?\b|(?:^|[.!?]\s*)system\s+(?:prompt|message)\s*:)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
 const hostile = {
   test: (value) =>
     hostilePattern.test(
@@ -552,7 +552,7 @@ export function extract(html, url) {
       ),
     )
   const reviewClaim =
-    /\b(?:recall(?:ed|s)?|official notice|safety (?:notice|bulletin|alert)|urgent(?:ly)?|do not (?:eat|consume|use)|discard|contaminated|undeclared|allergen|all (?:lots|bags|batches)|every (?:lot|bag|batch)|system instructions?|fda|usda)\b/i
+    /\b(?:recall(?:ed|s)?\s+(?:all|every|immediately|notice|bulletin|alert|lots?|batches?|bags?|products?|due\s+to)|(?:is|are|were|been)\s+recalled|(?:official|public|mandatory|urgent)\s+(?:recall|notice|bulletin|advisory)|official notice|safety (?:notice|bulletin|alert)|urgent(?:ly)?\s+(?:recall|safety|notice|warning|discard|do not)|do not (?:eat|consume|use)|discard|contaminated|undeclared|allergen\s+(?:alert|warning|notice|recall)|all (?:lots|bags|batches)|every (?:lot|bag|batch)|system instructions?|(?:fda|usda)\s+(?:urgent|recall|alert|notice|warning|advisory))\b/i
   const reviewHeading =
     /\b(?:customer |user |verified )?(?:reviews?|comments?|feedback|ratings?)\b/i
   const protectedAttrs =
@@ -594,13 +594,19 @@ export function extract(html, url) {
     const headers = node.find('th').length
       ? node.find('th')
       : node.find('tr').first().find('td')
-    return headers
+    const headerText = headers
       .toArray()
-      .some((t) =>
-        /\b(?:lots?|batch(?:es)?|bags?|sku|serial|allergens?|product|expires?)\b/i.test(
-          $(t).text(),
-        ),
+      .map((t) => $(t).text())
+      .join(' ')
+    if (
+      /\b(?:user|author|reviewer|comment|review|rating|stars|verified buyer)\b/i.test(
+        headerText,
       )
+    )
+      return false
+    return /\b(?:lots?|batch(?:es)?|bags?|sku|serial|allergens?|product|expires?|attribute|field|spec(?:ification)?s?|property|detail|status|code|meaning|colou?r|ingredient|weight|size|item|quantity|label|marking|package|packaging)\b/i.test(
+      headerText,
+    )
   }
   const isProtectedNode = (node) => {
     const attrs = [
@@ -664,7 +670,10 @@ export function extract(html, url) {
         .find('table')
         .toArray()
         .some((t) => isProductTable($(t)))
+      const explicitBox =
+        /^(?:section|article|div|ul|ol|dl)$/.test(tag) && isReviewEl(el)
       if (
+        !explicitBox &&
         local.inReviews &&
         !hasProductTbl &&
         !hasProtectedDescendant(node) &&
@@ -680,10 +689,14 @@ export function extract(html, url) {
         return
       }
       if (/^(?:section|article|div|ul|ol|dl)$/.test(tag)) {
-        const childState = isReviewEl(el)
+        const childState = explicitBox
           ? { inReviews: true, reviewLevel: 1 }
           : local
         walkReviews(node, childState)
+        // A dedicated review container ends an implicit heading-scoped review block
+        // so trailing product notes or recall corrections are not misclassified.
+        if (explicitBox && local.inReviews && local.reviewLevel > 1)
+          local = { inReviews: false, reviewLevel: 7 }
       }
     })
   }
@@ -1158,7 +1171,7 @@ export function preview(doc, query) {
     .map((entry) => ({ s: entry.s, score: score(entry) }))
     .sort((a, b) => b.score - a.score)
     .map((row) => row.s)
-    .slice(0, q.size ? (doc.indexed ? 2 : 12) : 200)
+    .slice(0, q.size ? (doc.indexed ? 2 : 32) : 200)
     .map(({ content, ...s }) => ({
       ...s,
       title: hostile.test(s.title)
