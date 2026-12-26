@@ -20,8 +20,11 @@ export function createEngine({
     const account = b.account
     const origin = account ? new URL(account.login_url).origin : null
     const cookie = account?.cookie
-    async function get(url, depth = 0) {
-      if (depth > 4 || (account && new URL(url).origin !== origin))
+    async function get(url, depth = 0, restrictedOrigin = origin) {
+      if (
+        depth > 4 ||
+        (restrictedOrigin && new URL(url).origin !== restrictedOrigin)
+      )
         throw Error('blocked')
       const result = await transport(url, { signal, cookie })
       if (
@@ -29,7 +32,11 @@ export function createEngine({
         result.status < 400 &&
         result.headers.location
       )
-        return get(new URL(result.headers.location, url).href, depth + 1)
+        return get(
+          new URL(result.headers.location, url).href,
+          depth + 1,
+          restrictedOrigin,
+        )
       if (result.status === 404) throw Error('not_found')
       if (result.status === 401 || result.status === 403)
         throw Error('login_required')
@@ -44,6 +51,12 @@ export function createEngine({
       $('script,style,noscript').remove()
       const visible = $('body').text().trim()
       if (
+        $('form input[type=password]').length &&
+        visible.length < 350 &&
+        !$('article,table,.result,main p,main a[href]').not('form *').length
+      )
+        throw Error('login_required')
+      if (
         scripts &&
         (visible.length < 160 ||
           /loading|enable javascript|show replies/i.test(visible) ||
@@ -52,7 +65,12 @@ export function createEngine({
           ).length)
       ) {
         try {
-          res.text = await render(res.url, res.text, get, signal)
+          res.text = await render(
+            res.url,
+            res.text,
+            (u) => get(u, 0, new URL(res.url).origin),
+            signal,
+          )
         } catch {
           res.partial = true
         }
@@ -84,7 +102,7 @@ export function createEngine({
       if (!/\{(?:query|q)\}/.test(raw))
         u.searchParams.set(u.searchParams.has('query') ? 'query' : 'q', b.query)
       if (b.role) u.searchParams.set('role', b.role)
-      const result = await page(u.href)
+      let result = await page(u.href)
       let rows = candidates(result.text, result.url)
       // Some sites serve a search form at the supplied URL, ignoring ?q=.
       // Follow only explicit same-origin GET search forms, never login forms.
@@ -111,9 +129,31 @@ export function createEngine({
           ) {
             target.searchParams.set(field, b.query)
             if (b.role) target.searchParams.set('role', b.role)
-            const found = await page(target.href)
-            rows = candidates(found.text, found.url)
+            result = await page(target.href)
+            rows = candidates(result.text, result.url)
           }
+        }
+      }
+      // Only follow explicit pagination, bounded to one extra same-origin page.
+      if (rows.length < 10 && /rel\s*=\s*["']?next/i.test(result.text)) {
+        const href = load(result.text)('a[rel~=next],link[rel~=next]')
+          .first()
+          .attr('href')
+        try {
+          const next = new URL(href || '', result.url)
+          next.hash = ''
+          if (
+            href &&
+            next.href !== result.url &&
+            !next.username &&
+            !next.password &&
+            next.origin === new URL(result.url).origin
+          ) {
+            const more = await get(next.href, 0, next.origin)
+            rows.push(...candidates(more.text, more.url))
+          }
+        } catch {
+          /* Keep useful first-page results on pagination failure. */
         }
       }
       return {

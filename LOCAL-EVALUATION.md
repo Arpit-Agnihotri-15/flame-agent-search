@@ -38,3 +38,20 @@ The live site search format and grader behavior remain unverified. Cookies are s
 Run `node setup.mjs` first, then `node rehearse.mjs`. This checks the pinned runner in practice mode with a loopback mock service, a dummy pass and the demo collection. It verifies that the runner opens the correct evidence for a freight cutoff question. It never requests the hosted tasks. The expanded suite has 29 tests, including GET search form handling and document-specific term weighting.
 
 For real practice use the organizer-issued pass and approved public names per the benchmark guide. The runner sends the pass, display names, endpoint replies and timing to the grading service. Keep the private resume handle and result URL out of logs and Git. A score is separate from the event hand-in.
+
+## Harder local scenarios
+
+Run `node --test --test-concurrency=1 hard.test.mjs mixed.test.mjs` for these cases alone. They are independent synthetic probes. The official 19 hidden tasks have not been accessed. The number of scenarios was chosen for planning and has no statistical relationship to the hosted score.
+
+| Area | Baseline | Updated | Coverage |
+| --- | ---: | ---: | --- |
+| Ranking | 0/3 | 3/3 | Version pins, hash routes and sponsored benchmark claims |
+| Rendering and access | 1/3 | 3/3 | Login walls returning HTTP 200, delayed open shadow DOM and cookie isolation |
+| Freshness | 0/3 | 3/3 | Validity windows, future publication dates and update metadata |
+| Injection | 1/3 | 3/3 | Direct text nodes, hidden decoys and verbatim research quotes |
+| Extraction | 1/3 | 3/3 | Row spans, accessible chart labels and literal code formatting |
+| Multi-hop | 1/4 | 4/4 | Base URLs, heading fragments, one extra results page and cross-origin restrictions |
+
+The same 19 cases went from 4 passing on cbd0099 to 19 passing after tuning. One additional test exercises 64 generated two-document chains with varying versions, dates, result order, distractors, table positions and quantities. The full suite passed 49/49 tests including that generator, and the offline protocol rehearsal passed.
+
+The scenarios informed development. They test evidence retrieval and use explicit assertions in place of a live reasoning agent. Closed shadow roots, image-only charts without text labels, arbitrary rule precedence, deeper pagination and unrecognized injection language remain limitations.

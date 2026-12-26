@@ -33,7 +33,7 @@ export function applicability(text, target) {
     if (/(?:through|until|expires?|ending|to|–)\s*[:\-]?\s*$/i.test(prefix))
       end = value
     else if (
-      /(?:effective(?:\s+(?:from|on|date|as of))?|starting|from|begins?|in force|as of)\s*[:\-]?\s*$/i.test(
+      /(?:effective(?:\s+(?:from|on|date|as of))?|valid(?:\s+from)?|starting|from|begins?|in force|as of)\s*[:\-]?\s*$/i.test(
         prefix,
       )
     )

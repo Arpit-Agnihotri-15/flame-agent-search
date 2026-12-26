@@ -52,12 +52,15 @@ export function rank(items, { query, role, freshness }) {
   ])
     if (re.test(intent)) intent += ' ' + extra
   const roles = words(intent)
+  const versions = (s) =>
+    [...String(s).matchAll(/\bv?(\d+\.\d+(?:\.\d+)?)\b/gi)].map((m) => m[1])
+  const requested = versions(query)
   const seen = new Map()
   for (const row of items) {
     try {
       const u = new URL(row.url)
       if (!/^https?:$/.test(u.protocol) || u.username || u.password) continue
-      u.hash = ''
+      if (!/^#!?\//.test(u.hash)) u.hash = ''
       for (const k of [...u.searchParams.keys()])
         if (/^(utm_|fbclid|gclid)/i.test(k)) u.searchParams.delete(k)
       const title = clean(row.title || u.pathname).slice(0, 260)
@@ -67,7 +70,12 @@ export function rank(items, { query, role, freshness }) {
       const text = title + ' ' + snippet + ' ' + u.pathname
       const date = dateOf(row.date || row.published_date || row.updated_at)
       const age = date ? (Date.now() - Date.parse(date)) / 86400000 : null
-      if (freshness && age !== null && age > freshness.max_age_days) continue
+      if (
+        freshness &&
+        age !== null &&
+        (age < 0 || age > freshness.max_age_days)
+      )
+        continue
       const official =
         /\.gov$|^docs\./.test(u.hostname) ||
         /\b(official|manual|statute|opinion|bulletin|advisory|regulation)\b/i.test(
@@ -98,8 +106,19 @@ export function rank(items, { query, role, freshness }) {
           query,
         )
       const evidence =
-        measured && /\d|methodology|latency|results/i.test(snippet)
+        measured &&
+        /methodology|latency|\d\s*(?:ms|mb|gb|ops|requests|jobs|seconds|%)/i.test(
+          snippet,
+        )
+      const releases = versions(title + ' ' + u.pathname)
+      const pinned =
+        requested.length && releases.length
+          ? requested.some((v) => releases.includes(v))
+            ? 1.5
+            : -1.5
+          : 0
       const score =
+        pinned +
         applicability(text, target) +
         (primary && relevance > 0 ? 1.15 : 0) +
         (experiment && evidence && relevance > 0 ? 2.35 : 0) -
@@ -202,8 +221,23 @@ export function candidates(text, url) {
 
 export function extract(html, url) {
   const $ = load(html)
+  let base = url
+  let anchor = ''
+  try {
+    anchor = decodeURIComponent(new URL(url).hash.slice(1))
+  } catch {}
+  try {
+    const href = $('base[href]').first().attr('href')
+    if (href) {
+      const target = new URL(href, url)
+      if (target.origin === new URL(url).origin) base = target.href
+    }
+  } catch {}
   const date = dateOf(
-    $('meta[property="article:modified_time"]').first().attr('content') ||
+    $('meta[itemprop=dateModified],meta[name=last-modified]')
+      .first()
+      .attr('content') ||
+      $('meta[property="article:modified_time"]').first().attr('content') ||
       $(
         'meta[property="article:modified_time"],meta[name="date"],meta[property="article:published_time"]',
       )
@@ -219,7 +253,7 @@ export function extract(html, url) {
   )
   $('[style]').each((_, el) => {
     if (
-      /(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:;|$))/i.test(
+      /(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\s*(?:!important\s*)?(?:;|$))/i.test(
         $(el).attr('style'),
       )
     )
@@ -235,6 +269,8 @@ export function extract(html, url) {
   const root = $('main').length ? $('main') : $('body')
   const slices = []
   const ids = new Set()
+  const anchored = new Set()
+  let selected = false
   let title = clean($('title').text()) || 'Overview',
     buf = []
   function links(n) {
@@ -243,7 +279,7 @@ export function extract(html, url) {
       .addBack('a[href]')
       .each((_, a) => {
         try {
-          const link = new URL($(a).attr('href'), url)
+          const link = new URL($(a).attr('href'), base)
           if (
             /^https?:$/.test(link.protocol) &&
             !link.username &&
@@ -271,6 +307,7 @@ export function extract(html, url) {
         .update(url + kind + name + part)
         .digest('hex')
         .slice(0, 20)
+      if (selected) anchored.add(id)
       if (!ids.has(id)) {
         ids.add(id)
         slices.push({
@@ -291,7 +328,11 @@ export function extract(html, url) {
     const n = $(el),
       tag = el.name
     if (el.type === 'text') {
-      if (clean(el.data)) buf.push(clean(el.data))
+      const text = clean(el.data)
+      if (hostile.test(text)) {
+        flush()
+        add('section', 'Untrusted text', text)
+      } else if (text) buf.push(text)
       return
     }
     if (!tag) return
@@ -308,6 +349,9 @@ export function extract(html, url) {
     }
     if (/^h[1-6]$/.test(tag)) {
       flush()
+      selected = Boolean(
+        anchor && (n.attr('id') === anchor || n.parent().attr('id') === anchor),
+      )
       title = clean(n.text()) || 'Section'
       buf.push(title)
       return
@@ -315,16 +359,36 @@ export function extract(html, url) {
     if (tag === 'table') {
       if (buf.length === 1 && buf[0] === title) buf = []
       flush()
+      const spans = new Map()
       const rows = n
         .find('tr')
         .toArray()
-        .map((r) =>
-          $(r)
-            .find('th,td')
-            .toArray()
-            .map((c) => [clean($(c).text()), ...links($(c))].join(' '))
-            .join(' | '),
-        )
+        .filter((r) => $(r).closest('table')[0] === el)
+        .map((r) => {
+          const cells = []
+          for (const [column, span] of spans) {
+            cells[column] = span.value
+            if (--span.left === 0) spans.delete(column)
+          }
+          let column = 0
+          for (const cell of $(r).children('th,td').toArray()) {
+            const c = $(cell)
+            const value = [clean(c.text()), ...links(c)].join(' ')
+            const width = Math.min(
+              50,
+              Math.max(1, parseInt(c.attr('colspan')) || 1),
+            )
+            const height = parseInt(c.attr('rowspan')) || 1
+            for (let i = 0; i < width && column < 256; i++) {
+              while (cells[column] !== undefined) column++
+              cells[column] = i === 0 ? value : ''
+              if (height > 1)
+                spans.set(column, { value: cells[column], left: height - 1 })
+              column++
+            }
+          }
+          return cells.join(' | ')
+        })
       const head = rows.shift() || ''
       const label = clean(n.find('caption').text()) || title
       let group = head
@@ -343,7 +407,19 @@ export function extract(html, url) {
       add(
         'chart',
         title,
-        clean([n.attr('alt'), n.attr('aria-label'), n.text()].join(' ')),
+        clean(
+          [
+            n.attr('alt'),
+            n.attr('aria-label'),
+            n.text(),
+            ...n
+              .find('[aria-label],img[alt]')
+              .toArray()
+              .map(
+                (child) => $(child).attr('aria-label') || $(child).attr('alt'),
+              ),
+          ].join(' '),
+        ),
       )
       return
     }
@@ -387,7 +463,13 @@ export function extract(html, url) {
       code: 'outdated',
       detail: 'Check the effective date and follow any superseding references.',
     })
-  return { date, warnings, slices, subject: clean($('h1').first().text()) }
+  return {
+    date,
+    warnings,
+    slices,
+    anchored,
+    subject: clean($('h1').first().text()),
+  }
 }
 
 export function preview(doc, query) {
@@ -422,6 +504,7 @@ export function preview(doc, query) {
       .match(/\b[a-z]+[-_]\d+\b/g) || [],
   )
   const score = ({ s, title, body }) =>
+    (doc.anchored?.has(s.slice_id) ? 3 : 0) +
     applicability(s.content, target) +
     (identifiers.size &&
     (s.content.toLowerCase().match(/\b[a-z]+[-_]\d+\b/g) || []).some((id) =>

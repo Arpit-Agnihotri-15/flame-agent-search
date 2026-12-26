@@ -116,7 +116,10 @@ export async function render(url, html, load, signal) {
     if (await page.locator(pending).count()) {
       await page
         .waitForFunction(
-          (selector) => !document.querySelector(selector),
+          (selector) =>
+            [...document.querySelectorAll(selector)].every((el) =>
+              el.shadowRoot?.textContent.trim(),
+            ),
           pending,
           { timeout: 3500 },
         )
@@ -125,7 +128,25 @@ export async function render(url, html, load, signal) {
     await page
       .waitForLoadState('networkidle', { timeout: 2500 })
       .catch(() => {})
-    return await page.content()
+    // page.content() alone drops open shadow trees. Copy their rendered
+    // children into an inert snapshot, leaving the running page unchanged.
+    return await page.evaluate(() => {
+      const snapshot = document.documentElement.cloneNode(true)
+      function expand(source, copy) {
+        const originals = source.querySelectorAll('*')
+        const clones = copy.querySelectorAll('*')
+        originals.forEach((node, i) => {
+          if (!node.shadowRoot) return
+          const fragment = document.createDocumentFragment()
+          for (const child of node.shadowRoot.childNodes)
+            fragment.append(child.cloneNode(true))
+          expand(node.shadowRoot, fragment)
+          clones[i].append(fragment)
+        })
+      }
+      expand(document.documentElement, snapshot)
+      return snapshot.outerHTML
+    })
   } finally {
     signal.removeEventListener('abort', close)
     await close()
