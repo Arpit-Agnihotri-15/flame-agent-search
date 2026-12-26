@@ -523,6 +523,66 @@ test('H-MH-07 bare person query returns birth line and Chandra birth keeps names
   assert.match(cOpen.content, /Subrahmanyan Chandrasekhar/)
   assert.match(cOpen.content, /1910/)
 })
+test('A5-07 combined query without both and standalone prior query route accurately', async () => {
+  const index = [2024, 2025, 2026].map((y) => ({
+    url: `https://aclanthology.org/${y}.acl-long.0.pdf`,
+    title: `ACL ${y} main conference proceedings front matter`,
+    content: 'Accepted papers statistics',
+  }))
+  const run = createEngine({ index, search: async () => [] })
+  const both = await run('/find', {
+    contract: 'agent-search/1',
+    query:
+      'How many papers were accepted to the main conference at the most recent ACL, and how many were accepted to the main conference at the edition before?',
+  })
+  assert.deepEqual(
+    both.results.map((r) => r.url),
+    [
+      'https://aclanthology.org/2026.acl-long.0.pdf',
+      'https://aclanthology.org/2025.acl-long.0.pdf',
+    ],
+  )
+  const prior = await run('/find', {
+    contract: 'agent-search/1',
+    query: 'prior ACL main conference proceedings front matter',
+  })
+  assert.deepEqual(
+    prior.results.map((r) => r.url),
+    ['https://aclanthology.org/2025.acl-long.0.pdf'],
+  )
+})
+test('B9 rolePurpose routes non-exact role titles like infosec, CFO, and platform engineer to the right doc', async () => {
+  const site = 'https://search.invalid'
+  const pages = [
+    ['https://developers.cloudflare.com/workers/platform/pricing/', 'Cloudflare Workers paid plan pricing'],
+    ['https://developers.cloudflare.com/workers/platform/limits/', 'Cloudflare Workers runtime limits'],
+    ['https://developers.cloudflare.com/workers/reference/security-model/', 'Cloudflare Workers security model'],
+  ]
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      text: '<main>' + pages.map(([u, t]) => `<a href="${u}">${t}</a>`).join('') + '</main>',
+    }),
+  })
+  for (const [role, expected] of [
+    ['CFO', pages[0][0]],
+    ['FinOps', pages[0][0]],
+    ['platform engineer', pages[1][0]],
+    ['backend engineer', pages[1][0]],
+    ['infosec', pages[2][0]],
+    ['AppSec', pages[2][0]],
+  ]) {
+    const res = await run('/find', {
+      contract: 'agent-search/1',
+      query: 'Cloudflare Workers paid plan',
+      role,
+      source: { search_url: site + '/search' },
+    })
+    assert.equal(res.results.length, 1, role)
+    assert.equal(res.results[0].url, expected, role)
+  }
+})
 test('H-FV-01 short statutory register merges sibling link slices while excluding future-dated rules', async () => {
   const site = 'https://statute.invalid'
   const run = createEngine({

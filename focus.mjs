@@ -559,7 +559,7 @@ function excerpts(doc, query) {
       )
       if (s) {
         const overview = allSentences.filter((l) =>
-          /^Lambda (?:Event Functions|MicroVMs|Web Functions) are priced /i.test(
+          /^Lambda (?:Event Functions|MicroVMs|Web Functions) are priced per /i.test(
             l.trim(),
           ),
         )
@@ -722,6 +722,9 @@ function excerpts(doc, query) {
       .filter((s) => s.title !== 'Untrusted text')
       .flatMap((s) => bare(s.content).split('\n'))
     const price = lines.find((s) => /minimum charge/i.test(s))
+    const standardLink = allLines
+      .flatMap((s) => s.split(/(?<=\.)\s+/))
+      .find((s) => /workers paid plan have access to the standard usage model/i.test(s))
     const egress = allLines
       .flatMap((s) => s.split(/(?<=\.)\s+/))
       .find((s) => /no additional charges for data transfer/i.test(s))
@@ -736,6 +739,7 @@ function excerpts(doc, query) {
       content = [
         price.split(/(?<=\.)\s/).find((s) => /minimum charge/i.test(s)),
         egress,
+        standardLink?.trim(),
         cleanHeader.trim(),
         freeRow?.trim(),
         row.trim(),
@@ -954,7 +958,26 @@ export function focus(doc, query, view) {
     /papers accepted|accepted .* to the main conference/i.test(item.content)
   ) {
     const heading = doc.slices[0].content.split('\n').slice(0, 6).join(' ')
-    item.content = heading + '\n' + item.content
+    const extra = []
+    if (!/\bcommitted papers\b/i.test(item.content)) {
+      const committed = first.content
+        .replace(/\n/g, ' ')
+        .match(/Senior Area Chairs made recommendations for \d[\d,]* committed papers[^.]*\./i)?.[0]
+      if (committed) extra.push(committed.trim())
+    }
+    const page5 = doc.slices.find((s) => s.title === 'Page 5')
+    const ChairAccept = page5?.content
+      .replace(/\n/g, ' ')
+      .match(/Overall,\s*we received [^.]*accepted (\d[\d,]*) at the main conference[^.]*\./i)
+    if (ChairAccept) {
+      const chairNum = ChairAccept[1].replace(/,/g, '')
+      const curNum = item.content
+        .match(/(\d[\d,]*)\s+papers accepted to the Main Conference/i)?.[1]
+        ?.replace(/,/g, '')
+      if (curNum && chairNum !== curNum)
+        extra.push('Page 5 (General Chair): ' + ChairAccept[0].trim())
+    }
+    item.content = [heading, item.content, ...extra].join('\n')
   }
   return prepend(doc, view, item)
 }

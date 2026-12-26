@@ -206,10 +206,16 @@ export function createEngine({
         const bothEditions =
           /\b(?:both|two|and (?:the )?(?:previous|edition before|one before|prior edition|preceding(?: edition)?|last year|year before|prior year|preceding year|earlier|before|prior))\b/i.test(
             b.query,
+          ) ||
+          /\b(?:most recent|newest|latest)\b.*\band\b.*\b(?:previous|edition before|one before|prior|preceding|last year|year before)\b/i.test(
+            b.query,
+          ) ||
+          /\b(?:previous|edition before|one before|prior|preceding|last year|year before)\b.*\band\b.*\b(?:most recent|newest|latest)\b/i.test(
+            b.query,
           )
         const previous =
           !bothEditions &&
-          /\b(?:previous|prior edition|preceding edition|one before|edition before|last year|year before|prior year|preceding year)\b/i.test(
+          /\b(?:previous|prior edition|preceding edition|one before|edition before|last year|year before|prior year|preceding year)\b|\bprior\b(?!\s+(?:work|art|to|knowledge|research)\b)/i.test(
             b.query,
           )
         const proceedings = rank(local, b).filter((r) =>
@@ -478,11 +484,21 @@ export function createEngine({
       const results = rank(rows, b)
       // Provider snippets can mention other roles' features on the same page.
       // Resolve an explicit role against the documented purpose of first-party URLs.
-      const rolePurpose = {
-        finance: /pricing$/,
-        engineering: /(?:limits|quotas)$/,
-        security: /(?:security|environment variables)$/,
-      }[b.role?.trim().toLowerCase()]
+      const roleText = b.role?.trim() || ''
+      const rolePurpose = [
+        [
+          /financ|budget|purchas|cost|pric|cfo|finops|billing|spend|expense|accounting|procure/i,
+          /pricing$/,
+        ],
+        [
+          /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
+          /(?:security|environment variables)$/,
+        ],
+        [
+          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|\bops\b|operations?/i,
+          /(?:limits|quotas)$/,
+        ],
+      ].find(([re]) => re.test(roleText))?.[1]
       const product = b.query.match(
         /\b(?:Cloudflare Workers|AWS Lambda|Cloud Run)\b/i,
       )?.[0]
