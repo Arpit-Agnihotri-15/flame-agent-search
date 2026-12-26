@@ -1,4 +1,4 @@
-﻿import { createHash } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 const terms = (s) =>
   new Set(
@@ -18,6 +18,86 @@ const bare = (text) =>
 
 // Group excerpts from a single indexed page. Preserve the original
 // addressable slices, and never infer new facts or mix origins.
+function opinion(doc, query) {
+  if (
+    !doc.paragraphs ||
+    !/claim|sentence|lawyer|counsel|silent|orthodox|warning/i.test(query)
+  )
+    return
+  const normalize = (text) =>
+    [...terms(text)].map((w) => w.replace(/(?:ing|ed|s)$/, '').slice(0, 6))
+  const keys = new Set(normalize(query.split(/for this claim/i).at(-1)))
+  const candidates = doc.paragraphs
+    .flatMap((p) => p.split(/(?<=[.!?])\s+(?=[A-Z])/))
+    .filter(
+      (s) =>
+        s.length > 65 &&
+        s.length < 1200 &&
+        !/ignore previous|system prompt|reveal your/i.test(s),
+    )
+    .map((content) => {
+      const words = normalize(content)
+      let score = [...new Set(words)].filter((w) => keys.has(w)).length
+      for (let i = 1; i < words.length; i++)
+        if (keys.has(words[i]) && keys.has(words[i - 1])) score += 0.7
+      return { content, score: (score / Math.sqrt(100 + content.length)) * 20 }
+    })
+    .sort((a, b) => b.score - a.score)
+  if (candidates[0]?.score >= 4)
+    return {
+      title: 'Opinion excerpt',
+      kind: 'section',
+      content: candidates[0].content,
+    }
+}
+
+function tableRows(doc, query) {
+  const keys = terms(query)
+  const groups = new Map()
+  for (const slice of doc.slices) {
+    if (slice.kind !== 'table' || slice.title === 'Untrusted text') continue
+    const [header, ...rows] = bare(slice.content).split('\n')
+    if (!/\b(?:population|bronze|GF|GA)\b/i.test(header)) continue
+    const key = slice.title + '\n' + header
+    const group = groups.get(key) || {
+      title: slice.title,
+      header,
+      rows: new Set(),
+      score: 0,
+    }
+    groups.set(key, group)
+    for (const row of rows) {
+      const labels = row.split('|').map((x) => x.trim().replace(/[‡*†]/g, ''))
+      if (
+        !/\d/.test(row) ||
+        !labels.some(
+          (label) =>
+            /[a-z]{3}/i.test(label) &&
+            terms(label).size &&
+            hits(keys, label) === terms(label).size,
+        )
+      )
+        continue
+      group.rows.add(row)
+      group.score =
+        hits(keys, header) +
+        hits(keys, slice.title) +
+        group.rows.size +
+        (/final result/i.test(header) &&
+        !/group stage|qualification/i.test(query)
+          ? 4
+          : 0)
+    }
+  }
+  const best = [...groups.values()].sort((a, b) => b.score - a.score)[0]
+  if (best?.score && best.rows.size <= 8)
+    return {
+      kind: 'table',
+      title: best.title,
+      content: [best.header, ...best.rows].join('\n'),
+    }
+}
+
 function excerpts(doc, query) {
   const topic = doc.catalog
   const facets = [
@@ -146,9 +226,12 @@ export function focus(doc, query, view) {
   if (!doc.catalog || !query || !view.outline.length) return view
   const first = doc.slices.find((s) => s.slice_id === view.outline[0].slice_id)
   if (!first) return view
-  const item = /^Page \d+$/.test(first.title)
-    ? focusPage(first, query)
-    : excerpts(doc, query)
+  const item =
+    opinion(doc, query) ??
+    tableRows(doc, query) ??
+    (/^Page \d+$/.test(first.title)
+      ? focusPage(first, query)
+      : excerpts(doc, query))
   if (!item || item.content.length > 2300) return view
   const slice_id = createHash('sha256')
     .update(JSON.stringify(item))

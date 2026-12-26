@@ -153,3 +153,48 @@ test('shared navigation text cannot leak from sibling links', async () => {
   assert.equal(results[0].url, 'https://local.example/b')
   assert.doesNotMatch(results[0].why, /vendors/)
 })
+test('indexed standings combine requested country rows across slices with one header', async () => {
+  const url = 'https://example.org/standings'
+  const rows = [
+    'Portugal',
+    ...Array.from({ length: 40 }, (_, i) => 'Other ' + i),
+    'Canada',
+  ]
+  const html =
+    '<main><h2>Standings</h2><table><tr><th>Country</th><th>Bronze</th></tr>' +
+    rows
+      .map((name, i) => '<tr><td>' + name + '</td><td>' + i + '</td></tr>')
+      .join('') +
+    '</table></main>'
+  const run = createEngine({ index: [{ url, title: 'Medals', html }] })
+  const { outline } = await run('/inspect', {
+    contract,
+    url,
+    query: 'Portugal Canada bronze medals',
+  })
+  const { content } = await run('/open', {
+    contract,
+    url,
+    slice_id: outline[0].slice_id,
+  })
+  assert.equal(content, 'Country | Bronze\nPortugal | 0\nCanada | 41')
+})
+test('latest release comparison stays within the product and sorts by publication date', async () => {
+  const index = ['Beta 2.0', 'Atlas 1.0', 'Atlas 3.0', 'Atlas 2.0'].map(
+    (label, i) => ({
+      title: label + ' release notes',
+      content: 'stable series',
+      date: ['2025', '2021', '2024', '2023'][i] + '-01-01',
+      url: 'https://example.org/' + i,
+    }),
+  )
+  const run = createEngine({ index })
+  const { results } = await run('/find', {
+    contract,
+    query: 'latest two stable Atlas series release notes',
+  })
+  assert.deepEqual(
+    results.map((r) => r.date),
+    ['2024-01-01', '2023-01-01'],
+  )
+})

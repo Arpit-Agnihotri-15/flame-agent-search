@@ -89,7 +89,36 @@ export function createEngine({
         return error('unsupported', 'A query is required.')
       if (!b.source?.search_url) {
         if (account || b.source) return { results: [] }
-        const local = selectSources(index, b.query, b.role)
+        let local = selectSources(index, b.query, b.role)
+        const releases = local.filter(
+          (r) =>
+            /release/i.test(r.title) &&
+            new RegExp(
+              '\\b' + r.title.split(' ')[0].replace(/[^a-z0-9]/gi, '') + '\\b',
+              'i',
+            ).test(b.query),
+        )
+        if (releases.length && /release|series|stable|lts/i.test(b.query)) {
+          local = releases
+          if (/newest|latest|most recent/i.test(b.query)) {
+            const ranked = rank(local, b).sort((a, b) =>
+              (b.date || '').localeCompare(a.date || ''),
+            )
+            return {
+              results: ranked.slice(
+                0,
+                /two|before|previous/i.test(b.query) ? 2 : 3,
+              ),
+            }
+          }
+        }
+        const dated = local.filter(
+          (r) =>
+            /medal table|world cup|census/i.test(r.title) &&
+            r.title.match(/\b\d{4}\b/g)?.some((year) => b.query.includes(year)),
+        )
+        if (dated.length && /medal|olympic|world cup|census/i.test(b.query))
+          local = dated
         return {
           results: rank(
             local.length ? local : await search(b.query, signal),
@@ -245,6 +274,16 @@ export function createEngine({
         doc = extract(html, res.url)
         if (saved) {
           doc.indexed = true
+          if (
+            /opinion/i.test(saved.content) &&
+            new URL(url).hostname === 'www.law.cornell.edu' &&
+            !/\.pdf$/i.test(url)
+          ) {
+            const $ = load(html)
+            doc.paragraphs = $('p')
+              .toArray()
+              .map((p) => $(p).text().replace(/\s+/g, ' ').trim())
+          }
           doc.catalog = [saved.title, saved.content].join(' ')
         }
         if (res.partial)

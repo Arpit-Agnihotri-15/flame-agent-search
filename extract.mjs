@@ -582,6 +582,14 @@ export function preview(doc, query) {
   )
   const score = ({ s, title, body }) =>
     (doc.indexed &&
+    /release/i.test(doc.catalog) &&
+    /release/i.test(s.content.slice(0, 80)) &&
+    /(?:\d{1,2} [A-Z][a-z]+ 20\d\d|[A-Z][a-z]+ \d{1,2}, 20\d\d|20\d\d-\d\d-\d\d)/.test(
+      s.content.slice(0, 180),
+    )
+      ? 4
+      : 0) +
+    (doc.indexed &&
     /\brelease/i.test(query) &&
     /release notes/i.test(s.title) &&
     /\b[A-Z][a-z]+ \d{1,2}, \d{4}\b/.test(s.content.slice(0, 140))
@@ -630,6 +638,13 @@ export function preview(doc, query) {
     /\d,\d{3}/.test(s.content)
       ? 2
       : 0) +
+    (doc.indexed &&
+    financial &&
+    /in millions/i.test(s.content.slice(0, 150)) &&
+    /^current assets\s*:?$/im.test(s.content) &&
+    /^total current assets\b/im.test(s.content)
+      ? 2
+      : 0) +
     (doc.anchored?.has(s.slice_id) ? 3 : 0) +
     applicability(s.content, target) +
     (identifiers.size &&
@@ -646,7 +661,7 @@ export function preview(doc, query) {
     .map((entry) => ({ s: entry.s, score: score(entry) }))
     .sort((a, b) => b.score - a.score)
     .map((row) => row.s)
-    .slice(0, q.size ? (doc.indexed ? 8 : 24) : 200)
+    .slice(0, q.size ? (doc.indexed ? 4 : 24) : 200)
     .map(({ content, ...s }) => ({
       ...s,
       title: hostile.test(s.title)

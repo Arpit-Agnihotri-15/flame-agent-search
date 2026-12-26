@@ -92,17 +92,20 @@
   {
     "url": "https://docs.djangoproject.com/en/dev/releases/5.2/",
     "title": "Django 5.2 LTS release notes",
-    "content": "Official long-term support series first release date"
+    "content": "Official long-term support series first release date",
+    "date": "2025-04-02"
   },
   {
     "url": "https://docs.djangoproject.com/en/dev/releases/4.2/",
     "title": "Django 4.2 LTS release notes",
-    "content": "Official long-term support series first release date"
+    "content": "Official long-term support series first release date",
+    "date": "2023-04-03"
   },
   {
     "url": "https://docs.djangoproject.com/en/dev/releases/3.2/",
     "title": "Django 3.2 LTS release notes",
-    "content": "Official long-term support series first release date"
+    "content": "Official long-term support series first release date",
+    "date": "2021-04-06"
   },
   {
     "url": "https://en.wikipedia.org/wiki/Eiffel_Tower",
@@ -118,5 +121,146 @@
     "url": "https://en.wikipedia.org/wiki/Statue_of_Liberty",
     "title": "Statue of Liberty",
     "content": "New York monument dedication ceremony"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/2016_Canadian_census",
+    "title": "2016 Canadian census",
+    "content": "Population change by province and territory"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/2010_United_States_census",
+    "title": "2010 United States census",
+    "content": "State rankings resident population"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/1992_Summer_Olympics_medal_table",
+    "title": "Barcelona 1992 Summer Olympics medal table",
+    "content": "Overall country rankings gold silver bronze total"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/2000_Summer_Olympics_medal_table",
+    "title": "Sydney 2000 Summer Olympics medal table",
+    "content": "Overall country rankings gold silver bronze total"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/2004_Summer_Olympics_medal_table",
+    "title": "Athens 2004 Summer Olympics medal table",
+    "content": "Overall country rankings gold silver bronze total"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/2018_FIFA_World_Cup",
+    "title": "2018 FIFA World Cup",
+    "content": "Final standings goals for GF goals against GA"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/2022_FIFA_World_Cup",
+    "title": "2022 FIFA World Cup",
+    "content": "Final standings goals for GF goals against GA"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Chandra_X-ray_Observatory",
+    "title": "Chandra X-ray Observatory",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Subrahmanyan_Chandrasekhar",
+    "title": "Subrahmanyan Chandrasekhar",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Spitzer_Space_Telescope",
+    "title": "Spitzer Space Telescope",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Louvre_Pyramid",
+    "title": "Louvre Pyramid",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/I._M._Pei",
+    "title": "I. M. Pei",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Musée_d'Orsay",
+    "title": "Musée d'Orsay",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Brooklyn_Bridge",
+    "title": "Brooklyn Bridge",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/John_A._Roebling",
+    "title": "John A. Roebling",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Golden_Gate_Bridge",
+    "title": "Golden Gate Bridge",
+    "content": "History and biography"
+  },
+  {
+    "url": "https://www.annualreports.com/HostedData/AnnualReportArchive/m/NASDAQ_MSFT_2023.pdf",
+    "title": "Microsoft FY2023 2023 Annual Report",
+    "content": "Consolidated Balance Sheets"
+  },
+  {
+    "url": "https://www.ibm.com/annualreport/assets/downloads/IBM_Annual_Report_2023.pdf",
+    "title": "IBM FY2023 2023 Annual Report",
+    "content": "Consolidated Balance Sheets"
+  },
+  {
+    "url": "https://www.law.cornell.edu/supremecourt/text/372/335",
+    "title": "Gideon v. Wainwright 372 U.S. 335",
+    "content": "Supreme Court majority opinion"
+  },
+  {
+    "url": "https://www.law.cornell.edu/supremecourt/text/384/436",
+    "title": "Miranda v. Arizona 384 U.S. 436",
+    "content": "Supreme Court majority opinion"
+  },
+  {
+    "url": "https://www.law.cornell.edu/supremecourt/text/319/624",
+    "title": "West Virginia State Board of Education v. Barnette 319 U.S. 624",
+    "content": "Supreme Court majority opinion"
+  },
+  {
+    "url": "https://go.dev/blog/go1.24",
+    "title": "Go 1.24 is released",
+    "content": "Go stable feature series release announcement",
+    "date": "2025-02-11"
+  },
+  {
+    "url": "https://go.dev/blog/go1.23",
+    "title": "Go 1.23 is released",
+    "content": "Go stable feature series release announcement",
+    "date": "2024-08-13"
+  },
+  {
+    "url": "https://www.ruby-lang.org/en/news/2024/12/25/ruby-3-4-0-released/",
+    "title": "Ruby 3.4.0 Released",
+    "content": "Ruby 3.x stable release announcement",
+    "date": "2024-12-25"
+  },
+  {
+    "url": "https://www.ruby-lang.org/en/news/2023/12/25/ruby-3-3-0-released/",
+    "title": "Ruby 3.3.0 Released",
+    "content": "Ruby 3.x stable release announcement",
+    "date": "2023-12-25"
+  },
+  {
+    "url": "https://www.sqlite.org/releaselog/3_50_0.html",
+    "title": "SQLite 3.50.0 Release Log",
+    "content": "SQLite 3.x minor series initial release",
+    "date": "2025-05-29"
+  },
+  {
+    "url": "https://www.sqlite.org/releaselog/3_49_0.html",
+    "title": "SQLite 3.49.0 Release Log",
+    "content": "SQLite 3.x minor series initial release",
+    "date": "2025-02-06"
   }
 ]

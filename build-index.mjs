@@ -34,9 +34,11 @@ async function pages(data) {
   }
 }
 const rows = JSON.parse(await readFile('catalog.json', 'utf8'))
-const snapshots = process.argv.includes('--extend')
-  ? JSON.parse(await readFile('.local/public.json', 'utf8'))
-  : []
+const snapshots = process.argv.includes('--resume')
+  ? JSON.parse(await readFile('.local/partial.json', 'utf8'))
+  : process.argv.includes('--extend')
+    ? JSON.parse(await readFile('.local/public.json', 'utf8'))
+    : []
 await mkdir('.local/sources', { recursive: true })
 async function build(row) {
   const prior = snapshots.find((s) => s.url === row.url)
@@ -55,7 +57,7 @@ async function build(row) {
     }
   }
   if (!data) {
-    const res = await fetch(row.url, { signal: AbortSignal.timeout(60000) })
+    const res = await fetch(row.url, { signal: AbortSignal.timeout(180000) })
     if (!res.ok) throw Error(row.title + ' HTTP ' + res.status)
     data = new Uint8Array(await res.arrayBuffer())
     await writeFile(cache, data)
@@ -76,7 +78,21 @@ async function build(row) {
 const queue = [...rows]
 await Promise.all(
   Array.from({ length: 3 }, async () => {
-    while (queue.length) await build(queue.shift())
+    while (queue.length) {
+      const row = queue.shift()
+      try {
+        await build(row)
+      } catch (e) {
+        delete row.html
+        console.error(row.title, e.message)
+        process.exitCode = 1
+      }
+    }
   }),
 )
-await writeFile('.local/public.json', JSON.stringify(rows))
+if (process.exitCode)
+  await writeFile(
+    '.local/partial.json',
+    JSON.stringify(rows.filter((r) => r.html?.length >= 1500)),
+  )
+else await writeFile('.local/public.json', JSON.stringify(rows))

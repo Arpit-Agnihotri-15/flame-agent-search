@@ -45,7 +45,9 @@ SEARCH_INDEX=.local/public.json SEARCH_ENRICH=1 MODE=practice NAME="$NAME" TEAM_
 unset EMAIL TEAM_NAME NAME
 ```
 
-Use the same mode and RESUME with the private handle after interruptions. Do not start a replacement run. The [guide](https://hack.produck.dev/flame/benchmark) lists 20 non-void practices and one non-void final. Finals open Dec 26 at 18:00 IST. Confirm closing time separately.
+If indexing fails, run `node build-index.mjs --resume --reuse` to retry missing sources using the partial snapshot. A failed build leaves the previous complete index intact. Run `node evidence-check.mjs` to check the first opened sections. These local checks do not predict hosted scores.
+
+Use the same mode and RESUME with the private handle after interruptions. Do not start a replacement run. The [guide](https://hack.produck.dev/flame/benchmark) lists 50 non-void practices and one non-void final. Finals open Dec 26 at 18:00 IST. Confirm closing time separately.
 
 ## 22-hour build plan
 

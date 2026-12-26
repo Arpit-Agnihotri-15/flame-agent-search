@@ -11,6 +11,53 @@ const call = (path, fields) =>
   run(path, { contract: 'agent-search/1', ...fields })
 // Evaluate just the first result and first opened slice. No answer keys
 // or checks are imported by the server.
+const extraChecks = [
+  [
+    'Canadian census',
+    '2016 Canadian census Saskatchewan population change',
+    /Canadian census/,
+    [/Saskatchewan.*64,971/],
+  ],
+  [
+    'State rankings',
+    'Michigan 2010 United States census population',
+    /United States census/,
+    [/Michigan.*9,883,640/],
+  ],
+  [
+    'Medals',
+    'Athens 2004 Japan Spain silver bronze medals',
+    /Athens/,
+    [/Silver.*Bronze/, /Japan.*16.*9.*12/, /Spain.*3.*11.*6/],
+  ],
+  [
+    'Tournament GF',
+    '2018 FIFA World Cup Croatia goals GF',
+    /2018 FIFA/,
+    [/Final result/, /Croatia.*14.*9/],
+  ],
+  [
+    'Tournament GA',
+    '2022 FIFA World Cup Morocco goals GA',
+    /2022 FIFA/,
+    [/Final result/, /Morocco.*6.*5/],
+  ],
+  [
+    'Microsoft',
+    'Microsoft 2023 annual report balance sheets goodwill',
+    /Microsoft/,
+    [/Goodwill.*67,886/],
+  ],
+  [
+    'IBM',
+    'IBM 2023 balance sheet deferred taxes',
+    /IBM/,
+    [/Deferred taxes.*6,656/],
+  ],
+  ['Go', 'Go 1.24 release date', /Go 1\.24/, [/11 February 2025/]],
+  ['Ruby', 'Ruby 3.4.0 release date', /Ruby 3\.4/, [/25 Dec 2024/]],
+  ['SQLite', 'SQLite 3.50.0 release date', /SQLite 3\.50/, [/2025-05-29/]],
+]
 const checks = [
   [
     'Boeing',
@@ -165,6 +212,7 @@ checks.push(
     [/dedication.{0,80}18\d\d/i],
   ],
 )
+checks.push(...extraChecks)
 let passed = 0,
   tokens = 0
 for (const [name, query, title, patterns, role = null] of checks) {
