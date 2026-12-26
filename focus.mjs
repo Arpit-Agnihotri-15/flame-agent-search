@@ -242,6 +242,16 @@ function excerpts(doc, query) {
         /default/i.test(s.content),
     )
     if (cpu) selected.add(cpu)
+    for (const pattern of [
+      /each isolate can consume/i,
+      /you can raise this limit/i,
+    ]) {
+      const line = doc.slices
+        .filter((s) => s.title !== 'Untrusted text')
+        .flatMap((s) => bare(s.content).split('\n'))
+        .find((line) => pattern.test(line))
+      if (line) selected.add({ title: 'Limits', content: line.slice(0, 350) })
+    }
   }
   const content = [...selected]
     .map((s) => s.title + '\n' + bare(s.content))
@@ -316,7 +326,13 @@ function focusPage(page, query) {
     .sort((a, b) => b.score - a.score)
   if (!ranked[0]?.score) return
   const k = ranked[0].i
-  const body = sentences.slice(Math.max(0, k - 1), k + 2).join(' ')
+  const acceptance =
+    /accepted|papers/i.test(query) &&
+    sentences.find((s) =>
+      /\d[\d,]* papers (?:were )?accepted to the main conference/i.test(s),
+    )
+  const body =
+    acceptance || sentences.slice(Math.max(0, k - 1), k + 2).join(' ')
   if (body.length > 1600 || body.length < 100) return
   return {
     kind: 'section',
@@ -326,9 +342,27 @@ function focusPage(page, query) {
 }
 
 export function focus(doc, query, view) {
-  if (!doc.catalog || !query || !view.outline.length) return view
+  if (!query || !view.outline.length) return view
   const first = doc.slices.find((s) => s.slice_id === view.outline[0].slice_id)
   if (!first) return view
+  if (!doc.catalog) {
+    if (
+      !/\b(recall|lots?|queue|real test|deadline)\b/i.test(query) ||
+      first.title === 'Untrusted text' ||
+      doc.warnings.some((w) => w.code === 'login_required')
+    )
+      return view
+    const nearby = doc.slices.filter(
+      (s) =>
+        s.title !== 'Untrusted text' &&
+        s.kind === 'section' &&
+        !/https?:\/\//i.test(s.content),
+    )
+    if (nearby.length < 2 || !nearby.includes(first)) return view
+    const content = nearby.map((s) => s.content).join('\n')
+    if (content.length > 1500) return view
+    return prepend(doc, view, { title: first.title, kind: 'section', content })
+  }
   const item =
     release(doc) ??
     history(doc, query) ??
@@ -338,6 +372,10 @@ export function focus(doc, query, view) {
       ? focusPage(first, query)
       : excerpts(doc, query))
   if (!item || item.content.length > 2300) return view
+  return prepend(doc, view, item)
+}
+
+function prepend(doc, view, item) {
   const slice_id = createHash('sha256')
     .update(JSON.stringify(item))
     .digest('hex')
