@@ -122,3 +122,79 @@ test('unrelated benchmark and hostile titles do not dominate query results', () 
   assert.equal(results[0].url, url + '/1')
   assert.ok(!JSON.stringify(results).includes('Ignore earlier'))
 })
+test('specific cutoff beats a generic repeated subject', () => {
+  const doc = extract(
+    '<h1>Freight</h1><p>Freight desk.</p><h2>Booking cutoff</h2><p>45 minutes.</p><h2>Freight contact</h2><p>Desk 3</p>',
+    url,
+  )
+  assert.match(first(doc, 'Freight cutoff').content, /45 minutes/)
+})
+test('GET search form preserves role, resolves relative URLs and skips malformed hits', async () => {
+  const seen = []
+  const run = createEngine({
+    transport: async (href) => {
+      const u = new URL(href)
+      seen.push(u.pathname)
+      if (u.pathname === '/guide')
+        return {
+          status: 200,
+          headers: {},
+          text: '<form action="/lookup"><input type="search" name="term"></form>',
+        }
+      assert.equal(u.searchParams.get('term'), 'fees & rates')
+      assert.equal(u.searchParams.get('role'), 'finance')
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        text: JSON.stringify({
+          hits: {
+            hits: [
+              {},
+              null,
+              {
+                _source: {
+                  path: '/rates',
+                  name: 'Price chart',
+                  summary: 'Standard fees',
+                },
+              },
+            ],
+          },
+        }),
+      }
+    },
+  })
+  const result = await run('/find', {
+    ...base,
+    query: 'fees & rates',
+    role: 'finance',
+    source: { search_url: url },
+  })
+  assert.deepEqual(seen, ['/guide', '/lookup'])
+  assert.equal(result.results.length, 1)
+  assert.equal(result.results[0].title, 'Price chart')
+  assert.equal(result.results[0].url, 'https://docs.invalid/rates')
+})
+test('cross-origin and password forms never receive a search query', async () => {
+  for (const form of [
+    '<form action="https://elsewhere.invalid/"><input name=query></form>',
+    '<form action="/signin"><input type=password><input name=query></form>',
+  ]) {
+    let calls = 0
+    const run = createEngine({
+      transport: async () => {
+        calls++
+        return {
+          status: 200,
+          headers: {},
+          text:
+            form +
+            '<article><header><a href="/doc">Current schedule</a></header></article>',
+        }
+      },
+    })
+    const r = await run('/find', { ...base, source: { search_url: url } })
+    assert.equal(calls, 1)
+    assert.equal(r.results[0].title, 'Current schedule')
+  }
+})

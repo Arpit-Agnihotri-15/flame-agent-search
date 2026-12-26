@@ -85,7 +85,37 @@ export function createEngine({
         u.searchParams.set(u.searchParams.has('query') ? 'query' : 'q', b.query)
       if (b.role) u.searchParams.set('role', b.role)
       const result = await page(u.href)
-      const rows = candidates(result.text, result.url)
+      let rows = candidates(result.text, result.url)
+      // Some sites serve a search form at the supplied URL, ignoring ?q=.
+      // Follow only explicit same-origin GET search forms, never login forms.
+      if (/\<form\b/i.test(result.text)) {
+        const $ = load(result.text)
+        const input = $(
+          'form input[type=search][name], form input[name=query], form input[name=q], form input[name=keywords]',
+        ).first()
+        const form = input.closest('form')
+        if (
+          input.length &&
+          !form.find('input[type=password]').length &&
+          (form.attr('method') || 'get').toLowerCase() === 'get'
+        ) {
+          const target = new URL(form.attr('action') || result.url, result.url)
+          const field = input.attr('name')
+          const current = new URL(result.url)
+          if (
+            target.origin === current.origin &&
+            !target.username &&
+            !target.password &&
+            (current.pathname !== target.pathname ||
+              current.searchParams.get(field) !== b.query)
+          ) {
+            target.searchParams.set(field, b.query)
+            if (b.role) target.searchParams.set('role', b.role)
+            const found = await page(target.href)
+            rows = candidates(found.text, found.url)
+          }
+        }
+      }
       return {
         results: rank(
           rows.filter((row) => !account || new URL(row.url).origin === origin),

@@ -146,17 +146,27 @@ export function candidates(text, url) {
     const obj = JSON.parse(text)
     const rows = Array.isArray(obj)
       ? obj
-      : obj.results || obj.items || obj.hits || obj.data?.results || obj.data
+      : obj.results ||
+        obj.items ||
+        obj.hits?.hits ||
+        obj.hits ||
+        obj.data?.results ||
+        obj.data?.items ||
+        obj.data
     if (Array.isArray(rows))
-      return rows.flatMap((row) => {
+      return rows.flatMap((item) => {
         try {
+          const row =
+            typeof item === 'string' ? { url: item } : item._source || item
+          const href = row.url || row.href || row.link || row.path
+          if (typeof href !== 'string' || !href.trim() || href.startsWith('#'))
+            return []
           return [
             {
               ...row,
-              url: new URL(
-                row.url || row.href || row.link || row.path || '',
-                url,
-              ).href,
+              title: row.title || row.name || row.heading,
+              snippet: row.snippet || row.summary || row.excerpt,
+              url: new URL(href, url).href,
             },
           ]
         } catch {
@@ -165,7 +175,9 @@ export function candidates(text, url) {
       })
   } catch {}
   const $ = load(text)
-  $('nav,footer,script,style,header').remove()
+  $(
+    'nav,footer,script,style,body > header,form,[hidden],[aria-hidden=true],a[rel=next],a[rel=prev]',
+  ).remove()
   return $('a[href]')
     .toArray()
     .flatMap((el) => {
@@ -177,7 +189,7 @@ export function candidates(text, url) {
         return [
           {
             url: new URL(href, url).href,
-            title: a.text(),
+            title: clean(a.text()) || a.attr('aria-label') || a.attr('title'),
             content: (box.length ? box : a.parent()).text(),
             date: box.find('time').attr('datetime') || box.attr('data-date'),
           },
@@ -375,18 +387,41 @@ export function extract(html, url) {
       code: 'outdated',
       detail: 'Check the effective date and follow any superseding references.',
     })
-  return { date, warnings, slices }
+  return { date, warnings, slices, subject: clean($('h1').first().text()) }
 }
 
 export function preview(doc, query) {
   const q = words(query)
+  // Weight terms by their rarity within this document. A repeated page
+  // subject is less informative than a particular clause or field.
+  const freq = new Map()
+  const prepared = doc.slices.map((s) => {
+    const title = words(s.title),
+      body = words(s.content)
+    for (const term of q)
+      if (title.has(term) || body.has(term))
+        freq.set(term, (freq.get(term) || 0) + 1)
+    return { s, title, body }
+  })
+  const subject = words(doc.subject)
+  const weights = [...q].map((term) => [
+    term,
+    Math.log(1 + (prepared.length + 1) / (1 + (freq.get(term) || 0))) *
+      (subject.has(term) ? 0.7 : 1),
+  ])
+  const total = weights.reduce((sum, [, weight]) => sum + weight, 0) || 1
+  const weighted = (terms) =>
+    weights.reduce(
+      (sum, [term, weight]) => sum + (terms.has(term) ? weight : 0),
+      0,
+    ) / total
   const target = asOf(query)
   const identifiers = new Set(
     String(query)
       .toLowerCase()
       .match(/\b[a-z]+[-_]\d+\b/g) || [],
   )
-  const score = (s) =>
+  const score = ({ s, title, body }) =>
     applicability(s.content, target) +
     (identifiers.size &&
     (s.content.toLowerCase().match(/\b[a-z]+[-_]\d+\b/g) || []).some((id) =>
@@ -396,10 +431,10 @@ export function preview(doc, query) {
       : 0) +
     (s.title === 'Untrusted text' ? -4 : 0) +
     (s.title === 'Accepted answer' ? 1 : 0) +
-    2 * overlap(q, words(s.title)) +
-    overlap(q, words(s.content))
-  const outline = doc.slices
-    .map((s) => ({ s, score: score(s) }))
+    2 * weighted(title) +
+    weighted(body)
+  const outline = prepared
+    .map((entry) => ({ s: entry.s, score: score(entry) }))
     .sort((a, b) => b.score - a.score)
     .map((row) => row.s)
     .slice(0, q.size ? 24 : 200)

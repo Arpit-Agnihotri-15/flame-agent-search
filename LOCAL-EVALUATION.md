@@ -32,3 +32,9 @@ Additional tests exercise 100 similar lot identifiers, all six orderings of thre
 ## Remaining uncertainty
 
 The live site search format and grader behavior remain unverified. Cookies are supported, password-only login is not. The browser only loads same-origin GET resources. Date selection uses explicit effective periods and cannot resolve arbitrary legal language. The agent must combine evidence across sources. Prompt detection is heuristic. Keep source text untrusted even when warnings are empty.
+
+## Practice transport rehearsal
+
+Run `node setup.mjs` first, then `node rehearse.mjs`. This checks the pinned runner in practice mode with a loopback mock service, a dummy pass and the demo collection. It verifies that the runner opens the correct evidence for a freight cutoff question. It never requests the hosted tasks. The expanded suite has 29 tests, including GET search form handling and document-specific term weighting.
+
+For real practice use the organizer-issued pass and approved public names per the benchmark guide. The runner sends the pass, display names, endpoint replies and timing to the grading service. Keep the private resume handle and result URL out of logs and Git. A score is separate from the event hand-in.
