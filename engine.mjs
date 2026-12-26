@@ -237,7 +237,8 @@ export function createEngine({
     const key = digest(JSON.stringify([url, account]))
     let doc = cache.get(key)
     if (!doc || doc.expires < Date.now()) {
-      const saved = !account && index.find((r) => r.url === url && r.html)
+      const saved =
+        !account && index.find((r) => r.html && new URL(r.url).href === url)
       let res
       try {
         if (saved) res = { text: saved.html, url, headers: {} }
@@ -274,6 +275,7 @@ export function createEngine({
         doc = extract(html, res.url)
         if (saved) {
           doc.indexed = true
+          doc.encyclopedia = new URL(url).hostname === 'en.wikipedia.org'
           if (
             /opinion/i.test(saved.content) &&
             new URL(url).hostname === 'www.law.cornell.edu' &&
@@ -284,6 +286,16 @@ export function createEngine({
               .toArray()
               .map((p) => $(p).text().replace(/\s+/g, ' ').trim())
           }
+          if (
+            doc.encyclopedia &&
+            !/census|medal table|world cup/i.test(saved.title)
+          ) {
+            const $ = load(html)
+            doc.history = $('p')
+              .toArray()
+              .map((p) => $(p).text().replace(/\s+/g, ' ').trim())
+          }
+          if (saved.date) doc.date = saved.date
           doc.catalog = [saved.title, saved.content].join(' ')
         }
         if (res.partial)

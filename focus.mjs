@@ -18,6 +18,37 @@ const bare = (text) =>
 
 // Group excerpts from a single indexed page. Preserve the original
 // addressable slices, and never infer new facts or mix origins.
+function history(doc, query) {
+  if (
+    !doc.encyclopedia ||
+    /census|medal table|world cup|geography/i.test(doc.catalog)
+  )
+    return
+  const event = [
+    [/namesake|named (after|for)/i, /\bnamed (?:after|for|in honor of)\b/i],
+    [/design|architect/i, /\bdesigned by\b/i],
+    [/launch/i, /\blaunched\b.{0,110}\b(?:19|20)\d\d\b/i],
+    [/open|inaugurat/i, /\bopened\b.{0,80}\b(?:18|19|20)\d\d\b/i],
+  ].find(([intent]) => intent.test(query))
+  if (
+    !event ||
+    (/born|birth year/i.test(query) &&
+      /\d{4}\s*[–-]/.test(doc.slices[0]?.content))
+  )
+    return
+  for (const s of doc.history || []) {
+    const lines = s.split(/(?<!\b[A-Z]\.)(?<=[.!?])\s+(?=[A-Z])/)
+    const i = lines.findIndex((line) => event[1].test(line))
+    if (i < 0) continue
+    const content = lines
+      .slice(Math.max(0, i - 1), i + 2)
+      .join(' ')
+      .trim()
+    if (content.length > 40)
+      return { kind: 'section', title: doc.subject || 'History', content }
+  }
+}
+
 function opinion(doc, query) {
   if (
     !doc.paragraphs ||
@@ -227,6 +258,7 @@ export function focus(doc, query, view) {
   const first = doc.slices.find((s) => s.slice_id === view.outline[0].slice_id)
   if (!first) return view
   const item =
+    history(doc, query) ??
     opinion(doc, query) ??
     tableRows(doc, query) ??
     (/^Page \d+$/.test(first.title)

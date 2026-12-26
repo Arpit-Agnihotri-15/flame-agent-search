@@ -12,6 +12,6 @@ Flame Agent Search is a local HTTP search engine for coding agents. It ranks can
 
 ## Evaluation and Produck usage
 
-We used the Produck runner for local checks and hosted practice. Our third practice run solved 4 of 20 tasks, including three financial statements and an authenticated forum question. We then expanded the local document collection. The newer build passed 56 regression tests and 25 evidence retrieval checks locally and has not been graded. The demo uses fictional data. We claim no verified plugin build trace.
+We used the Produck runner for local checks and hosted practice. On the 40-task leaderboard, DVLarpers improved from 4 solves to 17 and then 20. Our latest practice solved 20 of 40 with 467 median reply tokens. The local index covers 51 public documents. All 59 regression tests and 35 first-open evidence checks passed locally. The curated index limits coverage of unseen questions. The demo uses fictional data. We claim no verified plugin build trace.
 
 Repository: https://github.com/Arpit-Agnihotri-15/flame-agent-search

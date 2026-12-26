@@ -511,7 +511,15 @@ export function extract(html, url) {
         !n.find('q,code').length
       ) {
         flush()
-        add('section', 'Untrusted text', line)
+        const sentences = line.split(/(?<=[.!?])\s+/)
+        const start = sentences.findIndex((sentence) => hostile.test(sentence))
+        if (start > 0)
+          add('section', title, sentences.slice(0, start).join(' '))
+        add(
+          'section',
+          'Untrusted text',
+          start > 0 ? sentences.slice(start).join(' ') : line,
+        )
         return
       }
       if (line) buf.push(line)
