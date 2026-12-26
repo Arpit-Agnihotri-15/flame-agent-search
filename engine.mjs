@@ -491,11 +491,11 @@ export function createEngine({
           /pricing$/,
         ],
         [
-          /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
+          /secur|compliance|infosec|appsec|secops|ciso|dpo|\bsoc\b|privacy|risk|trust|cyber/i,
           /(?:security|environment variables)$/,
         ],
         [
-          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|\bops\b|operations?/i,
+          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|tech(?:nical)?\s+lead|\bcto\b|\bops\b|operations?/i,
           /(?:limits|quotas)$/,
         ],
       ].find(([re]) => re.test(roleText))?.[1]

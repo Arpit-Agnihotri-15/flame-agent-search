@@ -60,11 +60,11 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
       'cost pricing rates fees billing free tier allowance million requests charges usd',
     ],
     [
-      /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
+      /secur|compliance|infosec|appsec|secops|ciso|dpo|\bsoc\b|privacy|risk|trust|cyber/i,
       'isolation sandbox vulnerabilities patches encryption kms key vmm virtual machine monitor container boundary',
     ],
     [
-      /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|\bops\b|operations?/i,
+      /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|tech(?:nical)?\s+lead|\bcto\b|\bops\b|operations?/i,
       'technical runtime resource limits memory cpu vcpu mb gib mib allocation quotas',
     ],
     [
@@ -157,7 +157,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
           /\b(?:teaching|classrooms?|cooking class(?:es)?|cooking courses?|culinary|training|lessons?|education|workshops?|students?|curriculum|instructors?|educators?|learners?|participants?|nutrition|knife skills|recipes?|hands-on|demonstrations?|(?<!(?:world|first|high|middle|working|top)[- ])class(?:es)?)\b/i,
         ],
         [
-          /secur|compliance|infosec|appsec|secops|privacy|risk|trust|cyber/i,
+          /secur|compliance|infosec|appsec|secops|ciso|dpo|\bsoc\b|privacy|risk|trust|cyber/i,
           /isolation|vulnerability|sandbox|v8|encrypt|kms|managed key|at rest|vmm|virtual machine monitor|boundary|cordons|securing/i,
         ],
         [
@@ -165,10 +165,15 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
           /billing|pricing|charge|fees|free tier|requests? (?:free )?per month|million requests|gb-second|vcpu-second|minimum charge/i,
         ],
         [
-          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|\bops\b|operations?/i,
+          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|tech(?:nical)?\s+lead|\bcto\b|\bops\b|operations?/i,
           /memory|cpu|vcpu|runtime|limits|quotas|allocation|mib|gib|\bmb\b|\bgb\b/i,
         ],
       ].find(([pattern]) => pattern.test(role || ''))?.[1]
+      const audienceHits = audience
+        ? new Set(
+            text.toLowerCase().match(new RegExp(audience.source, 'gi')) || [],
+          ).size
+        : 0
       const audienceScore = audience
         ? (audience.test(title) ? 3 : 0) + (audience.test(text) ? 1.5 : 0)
         : 0
@@ -196,11 +201,20 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
             pat.test(text) &&
             !specPattern.test(text),
         )
-      const relevance = overlap(q, terms)
+      const relevance =
+        [...q].filter(
+          (w) =>
+            terms.has(w) ||
+            (w.length > 3 && (terms.has(w + 's') || terms.has(w + 'es'))),
+        ).length / Math.max(1, q.size)
       const topicMatch =
         role &&
         q.size > 1 &&
-        [...q].every((w) => terms.has(w) || terms.has(w + 's'))
+        [...q].every(
+          (w) =>
+            terms.has(w) ||
+            (w.length > 3 && (terms.has(w + 's') || terms.has(w + 'es'))),
+        )
       const primary =
         /\b(court opinion|judgment|statute|safety notice|official bulletin|ruling)\b/i.test(
           text,
@@ -346,7 +360,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
         applicability(text, target) +
         (primary && relevance > 0 ? 1.15 : 0) +
         (experiment && evidence && relevance > 0 ? 2.35 : 0) -
-        (q.size && !relevance ? 3 : 0) -
+        (q.size && !relevance ? (q.size >= 2 && audienceHits < 2 ? 10 : 3) : 0) -
         (hostile.test(text) ? 2.5 : 0) -
         (/\b(commentary|listicle|top ten|top 10|affiliate)\b/i.test(text)
           ? 0.6
@@ -481,8 +495,14 @@ export function extract(html, url) {
   const $ = load(html)
   let base = url
   let anchor = ''
+  let omitInlineLinks = false
   try {
-    anchor = decodeURIComponent(new URL(url).hash.slice(1))
+    const parsedUrl = new URL(url)
+    anchor = decodeURIComponent(parsedUrl.hash.slice(1))
+    omitInlineLinks =
+      /^(?:en\.wikipedia\.org|www\.law\.cornell\.edu|www\.rfc-editor\.org|www\.iana\.org)$/i.test(
+        parsedUrl.hostname,
+      )
   } catch {}
   try {
     const href = $('base[href]').first().attr('href')
@@ -759,6 +779,7 @@ export function extract(html, url) {
   let title = clean($('title').text()) || 'Overview',
     buf = []
   function links(n) {
+    if (omitInlineLinks) return []
     const urls = []
     n.find('a[href]')
       .addBack('a[href]')

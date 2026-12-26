@@ -627,3 +627,199 @@ test('H-FV-01 short statutory register merges sibling link slices while excludin
   assert.match(rulesOpen.content, /three weeks/)
   assert.doesNotMatch(rulesOpen.content, /seven weeks/)
 })
+test('B9-2 and B9-5 excerpts include omitted high-signal primary facts without duplicate rows', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
+  const run = createEngine({ index: pub, search: async () => [] })
+  const openTop = async (url, query) => {
+    const insp = await run('/inspect', {
+      contract: 'agent-search/1',
+      url,
+      query,
+    })
+    const op = await run('/open', {
+      contract: 'agent-search/1',
+      url,
+      slice_id: insp.outline[0].slice_id,
+    })
+    return op.content
+  }
+  const wFin = await openTop(
+    'https://developers.cloudflare.com/workers/platform/pricing/',
+    'Cloudflare Workers',
+  )
+  assert.match(wFin, /does not bill for subrequests/i)
+  assert.match(wFin, /static assets are free and unlimited/i)
+  assert.match(wFin, /Workers Caching/i)
+  const wEng = await openTop(
+    'https://developers.cloudflare.com/workers/platform/limits/',
+    'Cloudflare Workers',
+  )
+  assert.match(wEng, /waitUntil\(\)/)
+  assert.match(wEng, /upload time/i)
+  assert.equal((wEng.match(/^Subrequests \|/gm) || []).length, 1)
+  const wSec = await openTop(
+    'https://developers.cloudflare.com/workers/reference/security-model/',
+    'Cloudflare Workers',
+  )
+  assert.match(wSec, /mount namespace/i)
+  assert.match(wSec, /UNIX domain sockets/i)
+  assert.match(wSec, /cannot enumerate known Workers/i)
+  const lFin = await openTop(
+    'https://aws.amazon.com/lambda/pricing/',
+    'AWS Lambda',
+  )
+  assert.match(lFin, /first 256 KB/i)
+  assert.match(lFin, /15% for CPU/i)
+  const lEng = await openTop(
+    'https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html',
+    'AWS Lambda',
+  )
+  assert.match(lEng, /Concurrent executions \| 1,000/)
+  assert.match(lEng, /1,024 KB/)
+  const lSec = await openTop(
+    'https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html',
+    'AWS Lambda',
+  )
+  assert.match(lSec, /No AWS KMS permissions are required/i)
+  assert.match(lSec, /kms:ListAliases/)
+})
+test('H-MH-07 namesake includes astrophysicist context and Spitzer includes structured NASA launch rows', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
+  const run = createEngine({ index: pub, search: async () => [] })
+  const cUrl = 'https://www.chandra.harvard.edu/about/chandra.html'
+  const cInsp = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: cUrl,
+    query: 'Chandra X-ray Observatory NASA namesake origin name',
+  })
+  const cOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: cUrl,
+    slice_id: cInsp.outline[0].slice_id,
+  })
+  assert.match(cOpen.content, /Subrahmanyan Chandrasekhar/)
+  assert.match(cOpen.content, /astrophysicists/i)
+  const sUrl = 'https://science.nasa.gov/mission/spitzer/'
+  const sInsp = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: sUrl,
+    query: 'Spitzer Space Telescope NASA launch year',
+  })
+  const sOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: sUrl,
+    slice_id: sInsp.outline[0].slice_id,
+  })
+  assert.match(sOpen.content, /NASA\/JPL-Caltech/)
+  assert.match(sOpen.content, /Launch Date and Time \| Aug\. 25, 2003/)
+})
+test('reference/legal inline links are omitted and focused standards/opinions stay compact', async () => {
+  const wiki = extract(
+    '<main><h1>Example</h1><p>Born in 1917, see <a href="https://en.wikipedia.org/wiki/Help:IPA">IPA</a>.</p></main>',
+    'https://en.wikipedia.org/wiki/Example',
+  )
+  assert.doesNotMatch(wiki.slices[0].content, /https:\/\//)
+  const { readFile } = await import('node:fs/promises')
+  const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
+  const run = createEngine({ index: pub, search: async () => [] })
+  const gInsp = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://www.law.cornell.edu/supremecourt/text/372/335',
+    query: 'Gideon Wainwright majority opinion indigent fair trial counsel supplied',
+  })
+  assert.equal(gInsp.outline.length, 1)
+  const gOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://www.law.cornell.edu/supremecourt/text/372/335',
+    slice_id: gInsp.outline[0].slice_id,
+  })
+  assert.ok(gOpen.content.length < 450)
+  const pInsp = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://peps.python.org/pep-0585/',
+    query: 'PEP 585 generic standard collections',
+  })
+  assert.equal(pInsp.outline.length, 1)
+  const pOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://peps.python.org/pep-0585/',
+    slice_id: pInsp.outline[0].slice_id,
+  })
+  assert.ok(pOpen.content.length < 900)
+  const rInsp = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://www.rfc-editor.org/rfc/rfc9113.html',
+    query: 'RFC 9113 SETTINGS_MAX_FRAME_SIZE initial value maximum octets connection error',
+  })
+  assert.equal(rInsp.outline.length, 1)
+  const rOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://www.rfc-editor.org/rfc/rfc9113.html',
+    slice_id: rInsp.outline[0].slice_id,
+  })
+  assert.match(rOpen.content, /^SETTINGS_MAX_FRAME_SIZE/)
+})
+test('B9-1 query-matching mobile kitchen passages beat unrelated festival and kitchen decoys', async () => {
+  const { rank } = await import('./extract.mjs')
+  const g2 = rank(
+    [
+      { url: 'https://mk.invalid/a', title: 'Passage 1', content: 'Mobile kitchens are customizable culinary hubs designed for events.' },
+      { url: 'https://mk.invalid/b', title: 'Passage 7', content: 'Rinky Dink Soundsystem at the Glastonbury Festival.' },
+      { url: 'https://mk.invalid/c', title: 'Passage 10', content: 'When is the Harbin Ice and Snow Festival.' },
+    ],
+    { query: 'what is a mobile kitchen', role: 'planner of a large open-air festival' },
+    3,
+  )
+  assert.equal(g2[0].url, 'https://mk.invalid/a')
+  const g3 = rank(
+    [
+      { url: 'https://mk.invalid/d', title: 'Passage 2', content: 'To minimize your kitchen energy usage while preparing meals.' },
+      { url: 'https://mk.invalid/e', title: 'Passage 4', content: 'Mobile kitchens have increasingly become integral community resources.' },
+    ],
+    { query: 'what is a mobile kitchen', role: 'local official setting up a community cooking course' },
+    2,
+  )
+  assert.equal(g3[0].url, 'https://mk.invalid/e')
+})
+test('B9-2/B9-5 route CISO and tech lead cleanly and Lambda pricing includes 128 MB to 10,240 MB duration', async () => {
+  const pages = [
+    ['https://developers.cloudflare.com/workers/platform/pricing/', 'Cloudflare Workers pricing'],
+    ['https://developers.cloudflare.com/workers/platform/limits/', 'Cloudflare Workers limits'],
+    ['https://developers.cloudflare.com/workers/reference/security-model/', 'Cloudflare Workers security model'],
+  ]
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      text: '<main>' + pages.map(([u, t]) => `<a href="${u}">${t}</a>`).join('') + '</main>',
+    }),
+  })
+  for (const [role, expected] of [
+    ['CISO', pages[2][0]],
+    ['tech lead', pages[1][0]],
+  ]) {
+    const res = await run('/find', {
+      contract: 'agent-search/1',
+      query: 'Cloudflare Workers',
+      role,
+      source: { search_url: 'https://search.invalid/search' },
+    })
+    assert.deepEqual(res.results.map((r) => r.url), [expected], role)
+  }
+  const { readFile } = await import('node:fs/promises')
+  const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
+  const idxRun = createEngine({ index: pub, search: async () => [] })
+  const lInsp = await idxRun('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://aws.amazon.com/lambda/pricing/',
+    query: 'AWS Lambda',
+  })
+  const lOpen = await idxRun('/open', {
+    contract: 'agent-search/1',
+    url: 'https://aws.amazon.com/lambda/pricing/',
+    slice_id: lInsp.outline[0].slice_id,
+  })
+  assert.match(lOpen.content, /128 MB and 10,240 MB/)
+})
