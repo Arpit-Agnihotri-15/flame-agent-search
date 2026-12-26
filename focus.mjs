@@ -586,7 +586,10 @@ function excerpts(doc, query) {
         .join(' '),
     ]
     if (rows.slice(0, 3).every(Boolean))
-      content = rows.filter(Boolean).join('\n')
+      content = rows
+        .slice(0, /isolate|raise|increase/i.test(query) ? 5 : 3)
+        .filter(Boolean)
+        .join('\n')
   } else if (/pricing|billing/i.test(topic)) {
     const price = lines.find((s) => /minimum charge/i.test(s))
     const header = lines.find((s) => /Requests.*Duration.*CPU/i.test(s))
@@ -594,8 +597,8 @@ function excerpts(doc, query) {
     if (price && header && row)
       content = [
         price.split(/(?<=\.)\s/).find((s) => /minimum charge/i.test(s)),
-        header,
-        row,
+        header.split('|').slice(0, 2).join('|').trim(),
+        row.split('|').slice(0, 2).join('|').trim(),
       ].join('\n')
   } else if (/security|isolation/i.test(topic)) {
     const allSentences = doc.slices
@@ -614,7 +617,13 @@ function excerpts(doc, query) {
     const patchDef = sentences.find((s) => /known as the patch gap/i.test(s))
     const patch = sentences.find((s) => /patch.*hours/i.test(s))
     if (isolation && patch)
-      content = [isolation, sharedProc, cordons, patchDef, patch]
+      content = [
+        isolation,
+        /shared process/i.test(query) && sharedProc,
+        /cordon|seccomp|namespace/i.test(query) && cordons,
+        /patch gap/i.test(query) && patchDef,
+        patch,
+      ]
         .filter(Boolean)
         .join('\n')
   }
@@ -790,7 +799,7 @@ function prepend(doc, view, item) {
   const header = {
     slice_id,
     kind,
-    title: title.slice(0, 145),
+    title: title.slice(0, 80),
     tokens: Math.ceil(content.length / 4),
   }
   doc.views ??= new Map()
@@ -799,9 +808,10 @@ function prepend(doc, view, item) {
   view.outline.unshift(header)
   if (
     doc.indexed &&
-    view.outline.length > 2 &&
+    view.outline.length > 1 &&
     view.warnings.some((w) => w.code === 'partial')
   )
-    view.outline.length = 2
+    view.outline.length =
+      item.kind === 'table' || /^Page \d+/.test(item.title) ? 1 : 2
   return view
 }

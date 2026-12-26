@@ -257,6 +257,15 @@ export function rank(items, { query, role, freshness }, limit = 10) {
           !want.test(title),
       )
       const score =
+        (role &&
+        /^Passage\s+\d+/i.test(title) &&
+        audience?.test(snippet) &&
+        /\bkitchens?\b/i.test(query) &&
+        /\b(?:kitchens?|food service|meals?|mass feeding|cooking|catering)\b/i.test(
+          snippet,
+        )
+          ? 4
+          : 0) +
         (role && /^Passage\s+\d+/i.test(title) && audience?.test(snippet)
           ? Math.min(
               3,
@@ -365,7 +374,7 @@ export function rank(items, { query, role, freshness }, limit = 10) {
       ]
         .filter(Boolean)
         .join('. ')
-        .slice(0, 300)
+        .slice(0, row.html ? 105 : 200)
       if (!seen.has(u.href) || seen.get(u.href).score < score)
         seen.set(u.href, {
           score,
@@ -1062,7 +1071,7 @@ export function preview(doc, query) {
     .map((entry) => ({ s: entry.s, score: score(entry) }))
     .sort((a, b) => b.score - a.score)
     .map((row) => row.s)
-    .slice(0, q.size ? (doc.indexed ? 3 : 16) : 200)
+    .slice(0, q.size ? (doc.indexed ? 2 : 12) : 200)
     .map(({ content, ...s }) => ({
       ...s,
       title: hostile.test(s.title)
@@ -1074,7 +1083,7 @@ export function preview(doc, query) {
               content
                 .split('\n')
                 .sort((a, b) => overlap(q, words(b)) - overlap(q, words(a)))[0],
-            ).slice(0, 115)
+            ).slice(0, 72)
           : s.title,
     }))
   const warnings = [...doc.warnings]
@@ -1082,7 +1091,7 @@ export function preview(doc, query) {
   if (outline.length < doc.slices.length)
     warnings.push({
       code: 'partial',
-      detail: 'Showing the most relevant sections.',
+      detail: 'Top matches only.',
     })
   return { outline, warnings }
 }

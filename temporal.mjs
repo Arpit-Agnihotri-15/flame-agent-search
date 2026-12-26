@@ -62,7 +62,8 @@ function monthWindow(clause) {
   return [`${m[2]}-${mm}-01`, `${m[2]}-${mm}-31`]
 }
 function clauseScore(clause, target) {
-  const sm = sameMonthRange(clause) || monthWindow(clause)
+  const sm =
+    sameMonthRange(clause) || (!clause.match(pattern) && monthWindow(clause))
   if (sm)
     return target >= sm[0] &&
       (target < sm[1] || (target === sm[1] && !/until/i.test(clause)))
@@ -110,7 +111,7 @@ function clauseScore(clause, target) {
     )
       end = value
     else if (
-      /(?:restored(?:\s+on)?|effective(?:\s+(?:from|on|date|as of))?|valid(?:\s+(?:from|on))?|starting(?:\s+on)?|from|begins?(?:\s+on)?|beginning(?:\s+on)?|commences?(?:\s+on)?|in force(?:\s+(?:from|on))?|in effect(?:\s+(?:from|on))?|as of|takes effect(?:\s+on)?|applies(?:\s+(?:from|starting|on))?|on or after|resumes?(?:\s+on)?|reverts?(?:\s+on)?|changes?(?:\s+on)?)\s*[:\-]?\s*$/i.test(
+      /(?:restored(?:\s+on)?|effective(?:\s+(?:from|on|date|as of))?|valid(?:\s+(?:from|on))?|starting(?:\s+on)?|from|begins?(?:\s+on)?|beginning(?:\s+on)?|commences?(?:\s+on)?|in(?:to)? force(?:\s+(?:from|on))?|in effect(?:\s+(?:from|on))?|as of|takes effect(?:\s+on)?|applies(?:\s+(?:from|starting|on))?|on or after|resumes?(?:\s+on)?|reverts?(?:\s+on)?|changes?(?:\s+on)?)\s*[:\-]?\s*$/i.test(
         prefix,
       )
     )
@@ -134,7 +135,7 @@ export function applicability(text, target) {
   if (!target) return 0
   let best = 0,
     inactive = false
-  for (const clause of normalized(text).split(/(?<=[.!?\n])\s+/)) {
+  for (const clause of normalized(text).split(/\n+|(?<=[.!?])\s+(?!\d{4}\b)/)) {
     const score = clauseScore(clause, target)
     if (score === null) continue
     if (score < 0) inactive = true

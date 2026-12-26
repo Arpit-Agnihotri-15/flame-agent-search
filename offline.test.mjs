@@ -91,6 +91,7 @@ test('the same mobile kitchen query returns distinct, relevant role results', as
     'Emergency field kitchens serve displaced families after disasters',
     'Mobile kitchen catering for festival crowds and food vendors',
     'Community mobile kitchen cooking classes, lessons and culinary training',
+    'Disaster relief coordinator for emergency housing and disaster shelter operations',
   ].map((content, i) => ({
     title: 'Passage ' + (i + 1),
     url: 'https://example.org/' + i,
@@ -125,4 +126,15 @@ test('a separate lot bulletin under a reviews heading survives removal of forged
     .join(' ')
   assert.match(text, /allergen notice covers only lot Z-55/)
   assert.doesNotMatch(text, /recall all bags/)
+})
+test('a dated suspension overrides a more general monthly rule only in its window', () => {
+  const s =
+    'Suspended from 12th December 2026 until 18th December 2026. Applies during December 2026.'
+  assert.ok(applicability(s, '2026-12-15') > applicability(s, '2026-12-19'))
+  assert.ok(
+    applicability(
+      'In December 2026 this comes into force on 20th December 2026',
+      '2026-12-15',
+    ) < 0,
+  )
 })
