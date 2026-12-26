@@ -1,0 +1,199 @@
+import { readFile } from 'node:fs/promises'
+import { createEngine } from './engine.mjs'
+const index = JSON.parse(await readFile('.local/public.json', 'utf8'))
+const run = createEngine({
+  index,
+  transport: async () => {
+    throw Error('Unexpected live request')
+  },
+})
+const call = (path, fields) =>
+  run(path, { contract: 'agent-search/1', ...fields })
+// Evaluate just the first result and first opened slice. No answer keys
+// or checks are imported by the server.
+const checks = [
+  [
+    'Boeing',
+    'Boeing FY2018 10-K net property plant equipment',
+    /Boeing/i,
+    [
+      /consolidated statements of financial position/i,
+      /2018\s+2017/,
+      /property,? plant and equipment,? net\s+\$?[\d,]+\s+[\d,]+/i,
+    ],
+  ],
+  [
+    'Costco',
+    'Costco FY2021 10-K total assets',
+    /Costco/i,
+    [/balance sheets/i, /2021.{0,30}2020/s, /total assets\b[. $]+\d+,\d+/i],
+  ],
+  [
+    'Best Buy',
+    'Best Buy 2019 10-K merchandise inventories and total current assets',
+    /Best Buy/i,
+    [
+      /merchandise inventories +[\d,]+ +[\d,]+/i,
+      /total current assets +[\d,]+ +[\d,]+/i,
+      /2019.{0,35}2018/s,
+    ],
+  ],
+  [
+    'Rafiyev',
+    'Rafiyev v Mukasey Fifth Amendment right to effective assistance of counsel',
+    /Rafiyev/i,
+    [/constitutional right.{0,90}effective assistance/is, /fifth amendment/i],
+  ],
+  [
+    'Phillips',
+    'Phillips v AWH claim terms entire patent including the specification',
+    /Phillips/i,
+    [/entire patent,?\s+including the specification/i],
+  ],
+  [
+    'Recent proceedings',
+    'most recent ACL main conference accepted papers',
+    /ACL 2026/,
+    [/\d[\d,]* papers accepted to the main conference/i],
+  ],
+  [
+    'Earlier proceedings',
+    'ACL 2025 accepted papers main conference',
+    /ACL 2025/,
+    [/\d[\d,]* papers accepted to the main conference/i],
+  ],
+  [
+    'Pricing',
+    'Cloudflare Workers paid plan',
+    /pricing/i,
+    [/minimum charge.{0,30}\$\d/i, /\$\d\.\d+ per additional million/i],
+    'finance',
+  ],
+  [
+    'Limits',
+    'Cloudflare Workers paid plan',
+    /limits/i,
+    [/memory.{0,100}\d+ MB/i, /CPU time.{0,120}\d+ min/i],
+    'engineering',
+  ],
+  [
+    'Isolation',
+    'Cloudflare Workers paid plan',
+    /security/i,
+    [/isolates/i, /patch.{0,500}hours/is],
+    'security',
+  ],
+  [
+    'River',
+    'longest river entirely within British Columbia named after',
+    /Fraser River/i,
+    [/longest river/i, /named after/i],
+  ],
+  ['Explorer', 'Simon Fraser birth year', /explorer/i, [/\b\d{4} [\u2013-] /]],
+  [
+    'University',
+    'Harvard University founding year',
+    /Harvard/i,
+    [/founded in \d{4}/i],
+  ],
+]
+for (const [i, long] of [
+  [
+    0,
+    'Boeing FY2018 Form 10-K consolidated statements of financial position. How much net property, plant and equipment as of December 31, 2018 in millions?',
+  ],
+  [
+    1,
+    'Costco Wholesale FY2021 10-K consolidated balance sheets. Total assets as of August 29, 2021, in millions of dollars?',
+  ],
+  [
+    2,
+    'From the Best Buy FY2019 10-K consolidated balance sheets, compare merchandise inventories and total current assets on February 2, 2019 and February 3, 2018.',
+  ],
+]) {
+  const [label, , title, patterns] = checks[i]
+  checks.push([label + ' dated', long, title, patterns])
+}
+checks.push(
+  [
+    'Apple',
+    'Apple FY2023 Form 10-K balance sheets property plant equipment net as of September 30, 2023',
+    /Apple/i,
+    [/property,? plant and equipment,? net\s+[\d,]+/i],
+  ],
+  [
+    'Intel',
+    'Intel Corporation FY2022 balance sheets total current assets as of December 31, 2022',
+    /Intel/i,
+    [/total current assets\s+[\d,]+/i],
+  ],
+  [
+    'Starbucks',
+    'Starbucks Corporation FY2023 10-K Inventories total current assets October 1, 2023 and October 2, 2022',
+    /Starbucks/i,
+    [/inventories [\d,.]+ [\d,.]+/i, /total current assets [\d,.]+ [\d,.]+/i],
+  ],
+  [
+    'Brown',
+    'Brown v Board of Education 347 U.S. 483 1954 segregated public schools equal educational facilities',
+    /Brown/i,
+    [/inherently unequal/i],
+  ],
+  [
+    'Current LTS',
+    'newest Django LTS series release notes as of December 31, 2025',
+    /Django 5\.2/,
+    [/April \d, 2025/],
+  ],
+  [
+    'Earlier LTS',
+    'Django 4.2 LTS release notes',
+    /Django 4\.2/,
+    [/April \d, 2023/],
+  ],
+  [
+    'Tower',
+    'Eiffel Tower named for',
+    /Eiffel Tower/,
+    [/named after.*Gustave Eiffel/i],
+  ],
+  ['Engineer', 'Gustave Eiffel born', /Gustave Eiffel/, [/\b18\d\d\b/]],
+  [
+    'Monument',
+    'Statue of Liberty dedication year',
+    /Statue of Liberty/,
+    [/dedication.{0,80}18\d\d/i],
+  ],
+)
+let passed = 0,
+  tokens = 0
+for (const [name, query, title, patterns, role = null] of checks) {
+  const { results } = await call('/find', { query, role, freshness: null })
+  if (!results.length || !title.test(results[0].title)) {
+    console.log('MISS', name, 'source', results[0]?.title)
+    continue
+  }
+  const { url } = results[0]
+  const { outline } = await call('/inspect', { url, query })
+  const { content } = await call('/open', {
+    url,
+    slice_id: outline[0].slice_id,
+  })
+  const misses = patterns.filter((p) => !p.test(content))
+  tokens += outline[0].tokens
+  if (!misses.length) passed++
+  console.log(
+    misses.length ? 'MISS' : 'PASS',
+    name,
+    outline[0].title.slice(0, 45),
+    outline[0].tokens,
+    misses.map(String).join(' '),
+  )
+}
+console.log(
+  passed + '/' + checks.length,
+  'first-open checks passed;',
+  tokens,
+  'estimated content tokens',
+)
+if (passed < checks.length) process.exitCode = 1

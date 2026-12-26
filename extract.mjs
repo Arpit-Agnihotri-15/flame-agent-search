@@ -40,15 +40,25 @@ const overlap = (a, b) =>
   [...a].filter((w) => b.has(w)).length / Math.max(1, a.size)
 export function rank(items, { query, role, freshness }) {
   const q = words(query)
-  const target = asOf(query)
+  const target = financialQuery(query) ? null : asOf(query)
+  const recent =
+    !target &&
+    !/\b(?:19|20)\d\d\b/.test(query) &&
+    /\b(?:latest|newest|current|most recent|recent editions?)\b/i.test(query)
   let intent = role || ''
   for (const [re, extra] of [
     [/financ|budget|purchas/i, 'cost pricing rates fees billing'],
     [/engineer|developer/i, 'technical runtime resource limits memory cpu'],
     [/secur|compliance/i, 'isolation sandbox vulnerabilities patches'],
-    [/disaster|relief/i, 'emergency response deployment'],
-    [/festival|event/i, 'catering crowd permits'],
-    [/course|education/i, 'training community classes'],
+    [
+      /disaster|relief/i,
+      'emergency response deployment displaced shelter mass feeding victims',
+    ],
+    [/festival|event/i, 'catering crowd permits concerts food vendors outdoor'],
+    [
+      /course|education/i,
+      'training community classes teaching lessons education workshop',
+    ],
   ])
     if (re.test(intent)) intent += ' ' + extra
   const roles = words(intent)
@@ -82,7 +92,9 @@ export function rank(items, { query, role, freshness }) {
           text,
         )
       const measured =
-        /benchmark|measured|experiment|throughput|methodology/i.test(text)
+        /benchmark|measured|experiment|throughput|methodology|load test|field test|trial|p95|jobs per second/i.test(
+          text,
+        )
       const trust = Math.max(
         0.05,
         Math.min(
@@ -96,6 +108,26 @@ export function rank(items, { query, role, freshness }) {
       )
       const terms = words(text)
       const match = overlap(roles, terms)
+      const audience = [
+        [
+          /disaster|relief/i,
+          /emergency|disaster|shelter|relief|evacuee|humanitarian|mass feeding/i,
+        ],
+        [
+          /festival|event/i,
+          /festival|concert|catering|crowd|event|venue|vendor/i,
+        ],
+        [
+          /course|education/i,
+          /teaching|classroom|cooking class|culinary|training|lesson|education|workshop/i,
+        ],
+        [/engineer|developer/i, /memory|cpu|runtime limits/i],
+        [/finance|budget/i, /billing|pricing|charge|fees/i],
+        [/security/i, /isolation|vulnerability|sandbox|v8/i],
+      ].find(([pattern]) => pattern.test(role || ''))?.[1]
+      const audienceScore = audience
+        ? (audience.test(title) ? 3 : 0) + (audience.test(text) ? 1.5 : 0)
+        : 0
       const relevance = overlap(q, terms)
       const primary =
         /\b(court opinion|judgment|statute|safety notice|official bulletin|ruling)\b/i.test(
@@ -118,6 +150,19 @@ export function rank(items, { query, role, freshness }) {
             : -1.5
           : 0
       const score =
+        (recent && relevance ? editionWeight(title) : 0) +
+        audienceScore +
+        (/recall|lot\b/i.test(query) &&
+        /recall|safety bulletin|affected lots/i.test(text) &&
+        !/reviews?/i.test(title)
+          ? 1.4
+          : 0) +
+        (/test|evidence|benchmark/i.test(query) &&
+        /\bp(?:95|99)\b|\d+\s*(?:ms|jobs\/s|milliseconds|jobs per second)/i.test(
+          text,
+        )
+          ? 2
+          : 0) +
         pinned +
         applicability(text, target) +
         (primary && relevance > 0 ? 1.15 : 0) +
@@ -130,7 +175,9 @@ export function rank(items, { query, role, freshness }) {
         2 * overlap(q, words(title)) +
         relevance +
         trust +
-        3 * match +
+        6 * match +
+        (role && overlap(words(role), terms) > 0 ? 1 : 0) +
+        (measured && experiment ? 1.2 : 0) +
         (date && age >= 0 ? 0.25 / (1 + age / 365) : freshness ? -0.4 : 0)
       const why = [
         official && 'Primary-source indicators',
@@ -158,6 +205,18 @@ export function rank(items, { query, role, freshness }) {
     .sort((a, b) => b.score - a.score)
     .slice(0, 10)
     .map(({ score, ...r }) => r)
+}
+
+function financialQuery(query) {
+  return /\b(?:10[- ]?[KQ]|balance sheets?|statements? of financial position|fiscal year|annual report|inventories|total assets)\b/i.test(
+    query,
+  )
+}
+function editionWeight(title) {
+  const year = Number(title.match(/\b(?:19|20)\d\d\b/)?.[0])
+  return year && year <= new Date().getUTCFullYear()
+    ? 1 / (1 + new Date().getUTCFullYear() - year)
+    : 0
 }
 
 export function candidates(text, url) {
@@ -204,12 +263,17 @@ export function candidates(text, url) {
         href = a.attr('href')
       if (!href || href.startsWith('#')) return []
       const box = a.closest('article,li,.result,tr,section').first()
+      const nearby = box.length ? box : a.parent()
+      // A flat list of sibling links must not lend every item the same keywords.
+      const shared = nearby.find('a[href]').length > 1
       try {
         return [
           {
             url: new URL(href, url).href,
             title: clean(a.text()) || a.attr('aria-label') || a.attr('title'),
-            content: (box.length ? box : a.parent()).text(),
+            content: shared
+              ? clean(a.text() + ' ' + (a.attr('title') || ''))
+              : nearby.text(),
             date: box.find('time').attr('datetime') || box.attr('data-date'),
           },
         ]
@@ -266,7 +330,16 @@ export function extract(html, url) {
   $(
     'script,style,noscript,template,nav,footer,form,[hidden],[aria-hidden=true]',
   ).remove()
-  const root = $('main').length ? $('main') : $('body')
+  const wiki = $('.mw-parser-output')
+    .filter((_, el) => $(el).find('p').length > 0)
+    .first()
+  if (wiki.length)
+    wiki
+      .find(
+        '.infobox,.hatnote,.sidebar,.navbox,.mw-editsection,.metadata,.toc,.shortdescription,figure',
+      )
+      .remove()
+  const root = wiki.length ? wiki : $('main').length ? $('main') : $('body')
   const slices = []
   const ids = new Set()
   const anchored = new Set()
@@ -293,7 +366,7 @@ export function extract(html, url) {
   function add(kind, name, raw) {
     let content = raw.trim()
     while (content) {
-      let end = Math.min(content.length, 850)
+      let end = Math.min(content.length, /^Page \d+$/.test(name) ? 4800 : 850)
       if (end < content.length) {
         const cut = Math.max(
           content.lastIndexOf('\n', end),
@@ -336,7 +409,10 @@ export function extract(html, url) {
       return
     }
     if (!tag) return
-    if (n.is('article,.reply,.comment,[data-accepted=true],.accepted-answer')) {
+    if (
+      n.is('.reply,.comment,[data-accepted=true],.accepted-answer') ||
+      (tag === 'article' && root.find('article').length > 1)
+    ) {
       flush()
       const previous = title
       title = n.is('[data-accepted=true],.accepted-answer,.accepted')
@@ -497,13 +573,63 @@ export function preview(doc, query) {
       (sum, [term, weight]) => sum + (terms.has(term) ? weight : 0),
       0,
     ) / total
-  const target = asOf(query)
+  const financial = financialQuery(query)
+  const target = financial ? null : asOf(query)
   const identifiers = new Set(
     String(query)
       .toLowerCase()
       .match(/\b[a-z]+[-_]\d+\b/g) || [],
   )
   const score = ({ s, title, body }) =>
+    (doc.indexed &&
+    /\brelease/i.test(query) &&
+    /release notes/i.test(s.title) &&
+    /\b[A-Z][a-z]+ \d{1,2}, \d{4}\b/.test(s.content.slice(0, 140))
+      ? 1
+      : 0) +
+    (doc.indexed &&
+    /\bopinion\b/i.test(doc.catalog || '') &&
+    /\bwe (?:hold|conclude|decide)\b/i.test(s.content) &&
+    weighted(body) > 0
+      ? 1.1
+      : 0) +
+    (doc.indexed &&
+    /dedicat(?:ed|ion)|inaugurat(?:ed|ion)/i.test(query) &&
+    /(?:dedicat(?:ed|ion)|inaugurat(?:ed|ion)).{0,80}\b(?:18|19|20)\d\d\b/i.test(
+      s.content,
+    )
+      ? 1.5
+      : 0) +
+    (doc.indexed &&
+    /papers|acceptance|accepted/i.test(query) &&
+    /\b(?:in total|overall)[^.!?]{0,70}\d[\d,]*\s+papers\s+(?:were\s+)?accepted\b/i.test(
+      s.content,
+    )
+      ? 1
+      : 0) +
+    (doc.indexed &&
+    s === doc.slices[0] &&
+    s.title === 'Overview' &&
+    /born|birth|founded|founding|established|named after|namesake/i.test(query)
+      ? 2
+      : 0) +
+    (doc.indexed &&
+    /born|birth|founded|founding|established|named after|namesake/i.test(
+      query,
+    ) &&
+    /\b(?:born|founded|established|named after|named for|1[5-9]\d\d\s*[–-])\b/i.test(
+      s.content,
+    )
+      ? 0.6
+      : 0) +
+    (doc.indexed &&
+    financial &&
+    /^(?:consolidated )?(?:balance sheets?|statements? of financial position)\s*$/im.test(
+      s.content.slice(0, 200),
+    ) &&
+    /\d,\d{3}/.test(s.content)
+      ? 2
+      : 0) +
     (doc.anchored?.has(s.slice_id) ? 3 : 0) +
     applicability(s.content, target) +
     (identifiers.size &&
@@ -520,10 +646,20 @@ export function preview(doc, query) {
     .map((entry) => ({ s: entry.s, score: score(entry) }))
     .sort((a, b) => b.score - a.score)
     .map((row) => row.s)
-    .slice(0, q.size ? 24 : 200)
+    .slice(0, q.size ? (doc.indexed ? 8 : 24) : 200)
     .map(({ content, ...s }) => ({
       ...s,
-      title: hostile.test(s.title) ? 'Untrusted text' : s.title,
+      title: hostile.test(s.title)
+        ? 'Untrusted text'
+        : doc.indexed && /^Page \d+$/.test(s.title) && !hostile.test(content)
+          ? s.title +
+            ' — ' +
+            clean(
+              content
+                .split('\n')
+                .sort((a, b) => overlap(q, words(b)) - overlap(q, words(a)))[0],
+            ).slice(0, 115)
+          : s.title,
     }))
   const warnings = [...doc.warnings]
   while (Buffer.byteLength(JSON.stringify(outline)) > 64000) outline.pop()

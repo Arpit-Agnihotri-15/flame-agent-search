@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 const script = '.local/run-benchmark.sh'
 assert.equal(
   createHash('sha256').update(readFileSync(script)).digest('hex'),
-  '14173072084442d51c6abc70e9709ab3c113619755c8e680b7f9009f8b56e890',
+  '5bf5f8fd7e2edb127a944a6e6db51afa4cf689e4e47990a61598f1708cea298c',
 )
 const contract = 'agent-search/1'
 const query = 'Freight cutoff'
@@ -25,7 +25,8 @@ const service = createServer(async (req, res) => {
     const send = (obj) => res.end(JSON.stringify(obj))
     if (req.url === '/v1/runs') {
       assert.equal(data.kind, 'practice')
-      assert.equal(data.pass, 'dummy')
+      assert.equal(data.teamName, 'Local team')
+      assert.equal(data.email, 'offline@example.invalid')
       assert.equal(data.contract, contract)
       return send({ runId: 'local', runKey: 'mock' })
     }
@@ -86,7 +87,8 @@ try {
     ...process.env,
     BENCHMARK_URL: 'http://127.0.0.1:' + service.address().port,
     MODE: 'practice',
-    PASS: 'dummy',
+    TEAM_NAME: 'Local team',
+    EMAIL: 'offline@example.invalid',
     RESUME: '',
     NAME: 'Offline',
     ENGINE_NAME: 'Offline',

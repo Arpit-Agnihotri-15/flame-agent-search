@@ -1,5 +1,7 @@
 # Flame Agent Search
 
+Start with [the teammate handover](HANDOVER.md) for current results, setup and the distinction between the hosted run and the newer local build.
+
 Hack the Flame 2.0 · Search for Agents
 
 ## Local engine
@@ -12,9 +14,9 @@ node setup.mjs
 MODE=check PORT=18787 SEARCH_INDEX=demo.json ENGINE_CMD="node server.mjs" QUERY="Freight cutoff" bash .local/run-benchmark.sh
 ```
 
-For interactive use run `SEARCH_INDEX=demo.json node server.mjs` and POST JSON to http://127.0.0.1:8787. The two fictional documents demonstrate a timetable and a linked exception. Omit SEARCH_INDEX for live seeded runs.
+For interactive use run `SEARCH_INDEX=demo.json node server.mjs` and POST JSON to http://127.0.0.1:8787. The two fictional documents demonstrate a timetable and a linked exception. Use the public catalog below for practice. Never use demo.json in a hosted run.
 
-The source adapter uses GET with q, an existing query parameter or a {query} placeholder. It parses HTML links and common JSON result lists. It uses supplied session cookies only on the login origin. Password login, cross-origin authenticated resources and custom POST searches are unsupported. Rendering uses a temporary browser with same-origin GET resources. The engine exposes links and dated evidence for the agent to combine. Ranking and injection flags are heuristics. No hosted score has been measured.
+The source adapter uses GET with q, an existing query parameter or a {query} placeholder. It parses HTML links and common JSON result lists. It uses supplied session cookies only on the login origin. Password login, cross-origin authenticated resources and custom POST searches are unsupported. Rendering uses a temporary browser with same-origin GET resources. The engine exposes links and dated evidence for the agent to combine. Ranking and injection flags are heuristics. See PRACTICE.md for hosted results.
 
 Without a supplied search source the engine searches the local index. Optional public search requires starting with `node --env-file=.env server.mjs` and setting TAVILY_ENABLED=true, TAVILY_API_KEY and PUBLIC_QUERIES (pipe-separated exact public queries) locally. The adapter limits calls to 100 per process. Leave it disabled for private or benchmark work. No plugin or GitHub authorization is required for these local checks.
 
@@ -22,7 +24,7 @@ Without a supplied search source the engine searches the local index. Optional p
 
 ## Start here
 
-1. [Create a Produck account](https://agentic.tryproduck.com/hackathon/flame), [register](https://thenymble.com/events/hack-the-flame-2-0), confirm the team and pass. Use only repository-specific permissions. Decline broad access or global recording. Ask [support](https://discord.gg/67v9uHJhv) about isolated setup if necessary.
+1. [Create a Produck account](https://agentic.tryproduck.com/hackathon/flame), [register](https://thenymble.com/events/hack-the-flame-2-0), confirm the team details. Use only repository-specific permissions. Decline broad access or global recording. Ask [support](https://discord.gg/67v9uHJhv) about isolated setup if necessary.
 2. Pair Produck in a workspace containing only this checkout. At kickoff run /draw-theme and confirm the exact closing time in IST. Set hour zero to the actual start and subtract elapsed time from the plan. Reserve the last two hours of a 24-hour window for contingencies.
 3. Run `node setup.mjs` from the root. This verifies the pinned [official runner](https://hack.produck.dev/flame/run-benchmark.sh) and Bash. On Windows use Git Bash for the commands below. No deployment is required.
 4. Use a locally indexed document for the smoke test. Replace the query with its title. Keep the server in the foreground and honor PORT.
@@ -36,9 +38,11 @@ Only after the local check passes, run practice with a public display name. Keep
 
 ```bash
 read -rp "Public display name: " NAME
-read -rsp "Team pass: " PASS && echo
-MODE=practice NAME="$NAME" PASS="$PASS" bash .local/run-benchmark.sh
-unset PASS
+read -rp "Public team name: " TEAM_NAME
+read -rsp "Private contact email: " EMAIL && echo
+node build-index.mjs
+SEARCH_INDEX=.local/public.json SEARCH_ENRICH=1 MODE=practice NAME="$NAME" TEAM_NAME="$TEAM_NAME" EMAIL="$EMAIL" bash .local/run-benchmark.sh
+unset EMAIL TEAM_NAME NAME
 ```
 
 Use the same mode and RESUME with the private handle after interruptions. Do not start a replacement run. The [guide](https://hack.produck.dev/flame/benchmark) lists 20 non-void practices and one non-void final. Finals open Dec 26 at 18:00 IST. Confirm closing time separately.

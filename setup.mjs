@@ -13,7 +13,7 @@ catch (e) {
   if (!response.ok) throw Error('Runner download failed')
   data = Buffer.from(await response.arrayBuffer())
 }
-if (createHash('sha256').update(data).digest('hex') !== '14173072084442d51c6abc70e9709ab3c113619755c8e680b7f9009f8b56e890')
+if (createHash('sha256').update(data).digest('hex') !== '5bf5f8fd7e2edb127a944a6e6db51afa4cf689e4e47990a61598f1708cea298c')
   throw Error('Runner changed. Review the official script before updating the digest.')
 try { await writeFile(path,data,{flag:'wx'}) } catch(e) { if(e.code !== 'EEXIST') throw e }
 const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash'

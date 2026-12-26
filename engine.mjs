@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { request, render } from './network.mjs'
 import { publicSearch } from './public-search.mjs'
 import { rank, candidates, extract, preview } from './extract.mjs'
+import { focus } from './focus.mjs'
 
 const error = (code, message) => ({ error: { code, message } })
 const digest = (text) => createHash('sha256').update(text).digest('hex')
@@ -50,6 +51,12 @@ export function createEngine({
       const scripts = $('script').length
       $('script,style,noscript').remove()
       const visible = $('body').text().trim()
+      const gate =
+        /(?:sign in|log in|login|authenticate|members only).{0,80}(?:repl|view|read|access)|(?:replies|comments).{0,60}(?:log in|sign in|members only)/i.test(
+          visible.replace(/\s+/g, ' '),
+        )
+      if (gate && !account && !$('.reply,.comment,[data-accepted]').length)
+        throw Error('login_required')
       if (
         $('form input[type=password]').length &&
         visible.length < 350 &&
@@ -82,12 +89,7 @@ export function createEngine({
         return error('unsupported', 'A query is required.')
       if (!b.source?.search_url) {
         if (account || b.source) return { results: [] }
-        const terms = b.query.toLowerCase().split(/\s+/)
-        const local = index.filter((r) =>
-          terms.some((t) =>
-            [r.title, r.content, r.url].join(' ').toLowerCase().includes(t),
-          ),
-        )
+        const local = selectSources(index, b.query, b.role)
         return {
           results: rank(
             local.length ? local : await search(b.query, signal),
@@ -156,12 +158,48 @@ export function createEngine({
           /* Keep useful first-page results on pagination failure. */
         }
       }
-      return {
-        results: rank(
-          rows.filter((row) => !account || new URL(row.url).origin === origin),
-          b,
-        ),
+      rows = rows.filter(
+        (row) => !account || new URL(row.url).origin === origin,
+      )
+      if (process.env.SEARCH_ENRICH === '1' && !account && rows.length > 1) {
+        const base = new URL(result.url)
+        const queue = rank(rows, b).filter(
+          (r) => new URL(r.url).origin === base.origin,
+        )
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)])
+        const enriched = new Map()
+        async function worker() {
+          while (queue.length && !deadline.aborted) {
+            const row = queue.shift()
+            try {
+              const response = await transport(row.url, { signal: deadline })
+              if (response.status !== 200 || response.text.length > 300000)
+                continue
+              const doc = extract(response.text, row.url)
+              const text = doc.slices
+                .filter((s) => s.title !== 'Untrusted text')
+                .map((s) => s.content)
+                .join(' ')
+              if (text) enriched.set(row.url, text.slice(0, 850))
+            } catch {
+              /* A preview is optional. Keep the search result. */
+            }
+          }
+        }
+        await Promise.all(Array.from({ length: 3 }, worker))
+        rows = rows.map((row) =>
+          enriched.has(row.url)
+            ? {
+                ...row,
+                content: [
+                  (row.content || row.snippet || '').slice(0, 250),
+                  enriched.get(row.url),
+                ].join(' '),
+              }
+            : row,
+        )
       }
+      return { results: rank(rows, b) }
     }
     if (!['/inspect', '/open'].includes(path) || typeof b.url !== 'string')
       return error('unsupported', 'Invalid endpoint or URL.')
@@ -205,6 +243,10 @@ export function createEngine({
       doc = cache.get(key)
       if (!doc || doc.expires < Date.now()) {
         doc = extract(html, res.url)
+        if (saved) {
+          doc.indexed = true
+          doc.catalog = [saved.title, saved.content].join(' ')
+        }
         if (res.partial)
           doc.warnings.push({
             code: 'partial',
@@ -215,8 +257,19 @@ export function createEngine({
         cache.set(key, doc)
       }
     }
-    if (path === '/inspect') return preview(doc, b.query)
-    const s = doc.slices.find((s) => s.slice_id === b.slice_id)
+    if (path === '/inspect') return focus(doc, b.query, preview(doc, b.query))
+    const s =
+      doc.views?.get(b.slice_id) ||
+      doc.slices.find((s) => s.slice_id === b.slice_id)
+    if (process.env.SEARCH_METRICS === '1' && !account && doc.indexed && s) {
+      console.log(
+        'metric indexed',
+        index.findIndex((r) => r.url === url),
+        s.kind,
+        doc.views?.has(b.slice_id) ? 'excerpt' : 'original',
+        s.tokens,
+      )
+    }
     if (!s)
       return error('not_found', 'Unknown or expired slice. Inspect again.')
     return {
@@ -227,4 +280,40 @@ export function createEngine({
       warnings: doc.warnings,
     }
   }
+}
+
+export function selectSources(index, query, role) {
+  const tokens = (s) =>
+    new Set(
+      s
+        .toLowerCase()
+        .match(/[a-z0-9]{2,}/g)
+        ?.filter(
+          (w) =>
+            !/^(the|what|and|for|of|an|to|in|is|how|it|on|from|as|with|at|was|were|by|has|that|which|are|does|this|its|did)$/.test(
+              w,
+            ),
+        ),
+    )
+  const q = tokens(query)
+  const docs = index.map((row) => ({
+    row,
+    terms: tokens(
+      [row.title, row.content, new URL(row.url).pathname].join(' '),
+    ),
+  }))
+  const weights = [...q].map((w) => [
+    w,
+    Math.log(
+      1 + docs.length / (docs.filter((d) => d.terms.has(w)).length || 1),
+    ),
+  ])
+  for (const d of docs)
+    d.score = weights.reduce((n, [w, v]) => n + (d.terms.has(w) ? v : 0), 0)
+  const best = Math.max(0, ...docs.map((d) => d.score))
+  return docs
+    .filter(
+      (d) => d.score > 0 && d.score >= best * (role?.trim() ? 0.25 : 0.55),
+    )
+    .map((d) => d.row)
 }

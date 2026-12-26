@@ -3,6 +3,20 @@ export function engineServer(run) {
   return createServer(async (req, res) => {
     const send = (data) => {
       if (res.writableEnded) return
+      if (process.env.SEARCH_METRICS === '1') {
+        const endpoint = ['/find', '/inspect', '/open'].includes(req.url)
+          ? req.url
+          : 'other'
+        console.log(
+          'metric',
+          endpoint,
+          data.error?.code ??
+            data.results?.length ??
+            data.outline?.length ??
+            data.content?.length,
+          data.warnings?.map((w) => w.code).join(',') || '-',
+        )
+      }
       res.writeHead(200, {
         'content-type': 'application/json',
         'cache-control': 'no-store',
