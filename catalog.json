@@ -20,7 +20,7 @@
     "content": "Immigration removal proceedings counsel"
   },
   {
-    "url": "https://law.resource.org/pub/us/case/reporter/F3/415/415.F3d.1303.-1286.03-1269.html",
+    "url": "https://static.case.law/f3d/415/cases/1303-01.json",
     "title": "Phillips v. AWH Corp. 415 F.3d 1303 Federal Circuit en banc 2005 opinion",
     "content": "Patent claim construction"
   },
@@ -277,5 +277,175 @@
     "url": "https://www.nobelprize.org/prizes/physics/1983/chandrasekhar/facts/",
     "title": "Subrahmanyan Chandrasekhar facts",
     "content": "Biography birth date year of the astrophysicist Chandra X-ray Observatory named for Nobel Prize"
+  },
+  {
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+    "title": "RFC 9110 HTTP Semantics",
+    "content": "203 Non-Authoritative Information proxy transformed origin response cache validation"
+  },
+  {
+    "url": "https://www.rfc-editor.org/rfc/rfc9111.html",
+    "title": "RFC 9111 HTTP Caching",
+    "content": "Heuristic freshness Last-Modified interval percentage stored response"
+  },
+  {
+    "url": "https://www.rfc-editor.org/rfc/rfc9113.html",
+    "title": "RFC 9113 HTTP/2",
+    "content": "SETTINGS_MAX_FRAME_SIZE initial value maximum octets connection error"
+  },
+  {
+    "url": "https://peps.python.org/pep-0585/",
+    "title": "PEP 585 Type Hinting Generics In Standard Collections",
+    "content": "Accepted Python enhancement proposal built-in collection generics runtime future annotations"
+  },
+  {
+    "url": "https://peps.python.org/pep-0594/",
+    "title": "PEP 594 Removing dead batteries from the Python standard library",
+    "content": "Accepted Python standard-library retirement proposal deprecation table asynchat audioop replacement removal version"
+  },
+  {
+    "url": "https://peps.python.org/pep-0695/",
+    "title": "PEP 695 Type Parameter Syntax",
+    "content": "Accepted Python proposal dedicated type alias statement TypeAliasType attribute value eager lazy"
+  },
+  {
+    "url": "https://www.postgresql.org/docs/18/datatype-numeric.html",
+    "title": "PostgreSQL 18 Documentation Numeric Types",
+    "content": "real double precision storage size bytes decimal digits precision range"
+  },
+  {
+    "url": "https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml",
+    "title": "IANA HTTP Status Code Registry",
+    "content": "Misdirected Request Unprocessable Content Too Early numeric codes RFC reference"
+  },
+  {
+    "url": "https://www.iana.org/assignments/character-sets/character-sets.xhtml",
+    "title": "IANA Character Sets Registry",
+    "content": "MIBenum UTF-16BE UTF-16LE UTF-32BE UTF-32LE"
+  },
+  {
+    "url": "https://aws.amazon.com/lambda/pricing/",
+    "title": "AWS Lambda Pricing",
+    "content": "Finance launch-review monthly request free allowance event functions cost"
+  },
+  {
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html",
+    "title": "AWS Lambda quotas",
+    "content": "Engineering launch-review largest function memory allocation MB runtime limits"
+  },
+  {
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html",
+    "title": "Securing AWS Lambda environment variables",
+    "content": "Security launch-review encryption AWS KMS customer managed key environment variables"
+  },
+  {
+    "url": "https://cloud.google.com/run/pricing?hl=en",
+    "title": "Google Cloud Run pricing",
+    "content": "Finance production-review monthly request free allowance request-based services Iowa pricing"
+  },
+  {
+    "url": "https://cloud.google.com/run/docs/configuring/services/memory-limits?hl=en",
+    "title": "Google Cloud Run configure memory limits",
+    "content": "Engineering production-review maximum memory GiB 8 vCPUs runtime limits"
+  },
+  {
+    "url": "https://cloud.google.com/run/docs/securing/security?hl=en",
+    "title": "Google Cloud Run Security design overview",
+    "content": "Security production-review isolation boundary enforcer between instances virtual machine monitor VMM"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/chemistry/1911/marie-curie/facts/",
+    "title": "Marie Curie Nobel Prize in Chemistry 1911 facts",
+    "content": "Biography birth year isolating radium chemistry Nobel prize"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Marie_Curie",
+    "title": "Marie Curie",
+    "content": "Biography isolating radium daughter Irène Joliot-Curie chemistry Nobel"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/chemistry/1935/summary/",
+    "title": "Nobel Prize in Chemistry 1935 summary",
+    "content": "Nobel prize summary synthesis of new radioactive elements Irène Joliot-Curie Frédéric Joliot co-laureate"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/chemistry/1935/joliot-curie/facts/",
+    "title": "Irène Joliot-Curie Nobel Prize in Chemistry 1935 facts",
+    "content": "Biography birth year daughter synthesis of new radioactive elements"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/chemistry/1935/joliot-fred/facts/",
+    "title": "Frédéric Joliot Nobel Prize in Chemistry 1935 facts",
+    "content": "Biography birth year co-laureate synthesis of new radioactive elements"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/summary/",
+    "title": "Nobel Prize in Physiology or Medicine 1945 summary",
+    "content": "Nobel prize summary penicillin Alexander Fleming Ernst Chain Howard Florey co-laureates"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/fleming/facts/",
+    "title": "Alexander Fleming Nobel Prize in Physiology or Medicine 1945 facts",
+    "content": "Biography birth year Scottish discoverer penicillin"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/chain/facts/",
+    "title": "Ernst Boris Chain Nobel Prize in Physiology or Medicine 1945 facts",
+    "content": "Biography birth year Berlin penicillin co-laureate"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/florey/facts/",
+    "title": "Sir Howard Florey Nobel Prize in Physiology or Medicine 1945 facts",
+    "content": "Biography birth year Adelaide penicillin co-laureate"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/peace/1901/summary/",
+    "title": "Nobel Peace Prize 1901 summary",
+    "content": "Nobel prize summary first Nobel Peace Prize Henry Dunant Frédéric Passy Red Cross"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/peace/1901/dunant/facts/",
+    "title": "Henry Dunant Nobel Peace Prize 1901 facts",
+    "content": "Biography birth year Geneva Red Cross founder"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/peace/1901/passy/facts/",
+    "title": "Frédéric Passy Nobel Peace Prize 1901 facts",
+    "content": "Biography birth year Paris co-laureate first Nobel Peace Prize"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/peace/1917/red-cross/facts/",
+    "title": "International Committee of the Red Cross Nobel Peace Prize 1917 facts",
+    "content": "Nobel prize summary Geneva International Committee of the Red Cross first Nobel Peace Prize year 1917"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/International_Committee_of_the_Red_Cross",
+    "title": "International Committee of the Red Cross",
+    "content": "History Geneva Henry Dunant Nobel Peace Prize 1917"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/physics/1956/summary/",
+    "title": "Nobel Prize in Physics 1956 summary",
+    "content": "Nobel prize summary transistor effect William Shockley John Bardeen Walter Brattain"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/physics/1956/shockley/facts/",
+    "title": "William B. Shockley Nobel Prize in Physics 1956 facts",
+    "content": "Biography birth year London transistor effect"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/physics/1956/brattain/facts/",
+    "title": "Walter H. Brattain Nobel Prize in Physics 1956 facts",
+    "content": "Biography birth year Amoy transistor effect"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/physics/1956/bardeen/facts/",
+    "title": "John Bardeen Nobel Prize in Physics 1956 facts",
+    "content": "Biography birth year transistor effect"
+  },
+  {
+    "url": "https://www.nobelprize.org/prizes/physics/1972/bardeen/facts/",
+    "title": "John Bardeen Nobel Prize in Physics 1972 facts",
+    "content": "Biography Nobel prize summary superconductivity BCS theory"
   }
 ]

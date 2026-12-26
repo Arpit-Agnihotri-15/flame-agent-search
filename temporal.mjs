@@ -3,12 +3,12 @@ const months =
     ' ',
   )
 const pattern =
-  /\b(?:\d{4}-\d\d-\d\d|\d{1,2}\s+[a-z]{3,9}\s+\d{4}|[a-z]{3,9}\s+\d{1,2},?\s+\d{4})\b/gi
+  /\b(?:\d{4}-\d\d-\d\d|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})\b/gi
 function iso(text) {
   if (/^\d{4}-/.test(text)) return text
-  const parts = text.toLowerCase().replace(',', '').split(/\s+/)
+  const parts = text.toLowerCase().replace(/[,.]/g, '').split(/\s+/)
   const month = parts.find((w) => /^[a-z]/.test(w))
-  const number = months.findIndex((m) => m.startsWith(month)) + 1
+  const number = months.findIndex((m) => m.startsWith(month.slice(0, 3))) + 1
   if (!number) return null
   return [
     parts[2],
@@ -16,11 +16,44 @@ function iso(text) {
     (parts[0] === month ? parts[1] : parts[0]).padStart(2, '0'),
   ].join('-')
 }
+function sameMonthRange(clause) {
+  const m1 = clause.match(
+    /\b(\d{1,2})\s*(?:through|until|to|–|—|-)\s*(\d{1,2})\s+([a-z]{3,9})\.?\s+(\d{4})\b/i,
+  )
+  if (m1) {
+    const a = iso(`${m1[1]} ${m1[3]} ${m1[4]}`),
+      b = iso(`${m1[2]} ${m1[3]} ${m1[4]}`)
+    if (a && b) return [a, b]
+  }
+  const m2 = clause.match(
+    /\b([a-z]{3,9})\.?\s+(\d{1,2})\s*(?:through|until|to|–|—|-)\s*(\d{1,2}),?\s+(\d{4})\b/i,
+  )
+  if (m2) {
+    const a = iso(`${m2[1]} ${m2[2]} ${m2[4]}`),
+      b = iso(`${m2[1]} ${m2[3]} ${m2[4]}`)
+    if (a && b) return [a, b]
+  }
+  return null
+}
 export function asOf(query) {
   const raw = String(query).match(pattern)?.at(-1)
   return raw ? iso(raw) : null
 }
+function monthWindow(clause) {
+  const m = clause.match(
+    /\b(?:during|for|in)\s+([a-z]{3,9})\.?\s+(\d{4})\b/i,
+  )
+  if (!m) return null
+  const idx = months.findIndex((x) =>
+    x.startsWith(m[1].toLowerCase().slice(0, 3)),
+  )
+  if (idx < 0) return null
+  const mm = String(idx + 1).padStart(2, '0')
+  return [`${m[2]}-${mm}-01`, `${m[2]}-${mm}-31`]
+}
 function clauseScore(clause, target) {
+  const sm = sameMonthRange(clause) || monthWindow(clause)
+  if (sm) return target >= sm[0] && target <= sm[1] ? 5 : -4
   const dates = [...clause.matchAll(pattern)]
     .map((m) => ({
       value: iso(m[0]),
@@ -33,7 +66,11 @@ function clauseScore(clause, target) {
   if (dates.length >= 2) {
     for (let i = 0; i < dates.length - 1; i++) {
       const gap = clause.slice(dates[i].end, dates[i + 1].index)
-      if (/^\s*(?:through|until|to|and|–|—|-)\s*$/i.test(gap)) {
+      if (
+        /^\s*(?:,?\s*(?:resuming|ending)(?:\s+on)?|through|until|to|and|–|—|-)\s*$/i.test(
+          gap,
+        )
+      ) {
         const d1 = dates[i].value,
           d2 = dates[i + 1].value
         return target >= d1 && target <= d2 ? 5 : -4

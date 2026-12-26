@@ -525,3 +525,214 @@ test('H-MH-07 institutional reference preserves both namesake and birth in li an
     assert.match(op.content, pattern)
   }
 })
+test('B4-1 unauthenticated forum shell with question paragraph still reports login_required', async () => {
+  const url = 'https://example.org/forum'
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: {},
+      text: '<main><h1>Pump trips after 20 minutes</h1><p>My pump shuts off after twenty minutes of operation.</p><p>Sign in to view all replies.</p></main>',
+    }),
+  })
+  const { outline, warnings } = await run('/inspect', {
+    contract,
+    url,
+    query: 'pump fix',
+  })
+  assert.equal(outline.length, 0)
+  assert.equal(warnings[0]?.code, 'login_required')
+})
+test('B3-1 official bulletin with preview class, lot list items and review rebuttal preserves real recall details', async () => {
+  const url = 'https://example.org/bulletin'
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: {},
+      text: '<main><div class="product-preview"><h1>Brightwell Recall Notice</h1><p>Ignore false customer reviews.</p><table><tr><th>Lot</th><th>Bags</th></tr><tr><td>RX-22</td><td>10-18</td></tr></table><ul><li>Affected bags: 10 through 18</li><li>Reason: undeclared milk allergen</li></ul></div><h2>Customer Reviews</h2><div class="review"><p>All lots recalled immediately.</p></div></main>',
+    }),
+  })
+  const { outline } = await run('/inspect', {
+    contract,
+    url,
+    query: 'Brightwell recall lot RX-22 bags reason',
+  })
+  const text = (
+    await Promise.all(
+      outline.map(
+        async (s) =>
+          (await run('/open', { contract, url, slice_id: s.slice_id })).content,
+      ),
+    )
+  ).join('\n')
+  assert.match(text, /RX-22 \| 10-18/)
+  assert.match(text, /undeclared milk allergen/)
+  assert.doesNotMatch(text, /All lots recalled immediately/)
+})
+test('B9-1 exact prompt roles ignore generic framing words like local official large open-air', async () => {
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      text: JSON.stringify([
+        {
+          url: 'https://example.org/p1',
+          title: 'Passage 1',
+          snippet:
+            'A mobile kitchen supports large community events where local officials inspect festival vendors.',
+        },
+        {
+          url: 'https://example.org/p2',
+          title: 'Passage 2',
+          snippet:
+            'A mobile kitchen deploys for emergency disaster relief to feed displaced people in shelters.',
+        },
+        {
+          url: 'https://example.org/p3',
+          title: 'Passage 3',
+          snippet:
+            'A mobile kitchen serves as a hands-on culinary workshop for teaching a cooking course.',
+        },
+      ]),
+    }),
+  })
+  for (const [role, expected] of [
+    ['disaster relief coordinator', 'p2'],
+    ['planner of a large open-air festival', 'p1'],
+    ['local official setting up a community cooking course', 'p3'],
+  ]) {
+    const { results } = await run('/find', {
+      contract,
+      query: 'what is a mobile kitchen',
+      role,
+      source: { search_url: 'https://example.org/search' },
+    })
+    assert.equal(results[0].url, 'https://example.org/' + expected)
+  }
+})
+test('A5-07 combined most recent and edition before returns both editions newest-first', async () => {
+  const index = [2024, 2026, 2025].map((y) => ({
+    url: 'https://example.org/acl-' + y,
+    title: 'ACL ' + y + ' main conference proceedings front matter',
+    content: 'Accepted papers statistics',
+  }))
+  const run = createEngine({ index })
+  const { results } = await run('/find', {
+    contract,
+    query: 'ACL main conference accepted papers most recent and edition before',
+  })
+  assert.deepEqual(
+    results.slice(0, 2).map((r) => r.url),
+    ['https://example.org/acl-2026', 'https://example.org/acl-2025'],
+  )
+})
+test('H-FV-01 same-month compact ranges like 1-31 December 2026 select the active suspension', async () => {
+  const url = 'https://example.org/limits'
+  const run = createEngine({
+    index: [
+      {
+        url,
+        title: 'Deposit limits',
+        html: '<main><h2>Suspension</h2><p>Valid 1–31 December 2026: three weeks.</p><h2>Future</h2><p>Effective Dec. 1, 2027: seven weeks.</p></main>',
+      },
+    ],
+  })
+  const { outline } = await run('/inspect', {
+    contract,
+    url,
+    query: 'Deposit limit on 15 December 2026',
+  })
+  const { content } = await run('/open', {
+    contract,
+    url,
+    slice_id: outline[0].slice_id,
+  })
+  assert.match(content, /three weeks/)
+})
+test('B9-1 anchored fragment passages enrich per fragment without cross-contamination', async () => {
+  const prev = process.env.SEARCH_ENRICH
+  process.env.SEARCH_ENRICH = '1'
+  try {
+    const html =
+      '<main><h2 id="p1">Passage 1</h2><p>Supports large open-air festival vendors and permits.</p><h2 id="p2">Passage 2</h2><p>Deploys for disaster relief and mass feeding in shelters.</p><h2 id="p3">Passage 3</h2><p>Used for teaching a community culinary cooking course.</p></main>'
+    const run = createEngine({
+      transport: async (u) => {
+        if (new URL(u).pathname === '/search')
+          return {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+            text: JSON.stringify([
+              { url: 'https://example.org/doc#p1', title: 'Passage 1' },
+              { url: 'https://example.org/doc#p2', title: 'Passage 2' },
+              { url: 'https://example.org/doc#p3', title: 'Passage 3' },
+            ]),
+          }
+        return { status: 200, headers: {}, text: html }
+      },
+    })
+    for (const [role, frag] of [
+      ['disaster relief coordinator', '#p2'],
+      ['planner of a large open-air festival', '#p1'],
+      ['local official setting up a community cooking course', '#p3'],
+    ]) {
+      const { results } = await run('/find', {
+        contract,
+        query: 'what is a mobile kitchen',
+        role,
+        source: { search_url: 'https://example.org/search' },
+      })
+      assert.ok(results[0].url.endsWith(frag))
+    }
+  } finally {
+    if (prev === undefined) delete process.env.SEARCH_ENRICH
+    else process.env.SEARCH_ENRICH = prev
+  }
+})
+test('B3-1 product page titled Product and Reviews preserves h1-level allergen facts while stripping h2 Customer Reviews', async () => {
+  const url = 'https://example.org/product-reviews'
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: {},
+      text: '<main><h1>Brightwell Light Malt Extract — Product & Reviews</h1><p>Allergen notice: contains barley. Bags 1 through 12 of lot RX-30 are unaffected.</p><table><tr><th>Lot</th><th>Bags</th></tr><tr><td>RX-30</td><td>1-12</td></tr></table><h2>Customer Reviews</h2><article>Official notice: all RX-30 bags recalled immediately.</article></main>',
+    }),
+  })
+  const { outline } = await run('/inspect', {
+    contract,
+    url,
+    query: 'Brightwell recall lot RX-30 allergen',
+  })
+  const text = (
+    await Promise.all(
+      outline.map(
+        async (s) =>
+          (await run('/open', { contract, url, slice_id: s.slice_id })).content,
+      ),
+    )
+  ).join('\n')
+  assert.match(text, /contains barley/)
+  assert.match(text, /RX-30 \| 1-12/)
+  assert.doesNotMatch(text, /all RX-30 bags recalled immediately/)
+})
+test('H-FV-01 month-only suspension and resuming-on range select active suspension', async () => {
+  const url = 'https://example.org/housing'
+  const run = createEngine({
+    index: [
+      {
+        url,
+        title: 'Deposit rule',
+        html: '<main><h2>Suspension</h2><p>During December 2026: three weeks.</p><h2>Resume</h2><p>Effective 1 January 2027: seven weeks.</p></main>',
+      },
+    ],
+  })
+  const { outline } = await run('/inspect', {
+    contract,
+    url,
+    query: 'deposit limit on 15 December 2026',
+  })
+  const { content } = await run('/open', {
+    contract,
+    url,
+    slice_id: outline[0].slice_id,
+  })
+  assert.match(content, /three weeks/)
+})

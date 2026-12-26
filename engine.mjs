@@ -60,18 +60,14 @@ export function createEngine({
       const gatePattern =
         /(?:sign in|log in|login|authenticate|members only).{0,80}(?:repl|view|read|access)|(?:replies|comments).{0,60}(?:log in|sign in|members only)/i
       const gate = gatePattern.test(gateText.text().replace(/\s+/g, ' '))
-      const hasPublicMain =
-        Boolean(
-          $('.reply,.comment,[data-accepted],main table,main blockquote').length,
-        ) ||
-        $('main p, main li, main td, main article')
-          .not('form *')
-          .toArray()
-          .some((el) => {
-            const t = $(el).text().replace(/\s+/g, ' ').trim()
-            return t.length >= 12 && !gatePattern.test(t)
-          })
-      if (gate && !account && !hasPublicMain) throw Error('login_required')
+      if (
+        gate &&
+        !account &&
+        !$(
+          '.reply,.comment,[data-accepted],main article,main table,main blockquote',
+        ).length
+      )
+        throw Error('login_required')
       if (
         $('form input[type=password]').length &&
         visible.length < 350 &&
@@ -106,13 +102,18 @@ export function createEngine({
         if (account || b.source) return { results: [] }
         let local = selectSources(index, b.query, b.role)
         if (/\bbirth|\bborn\b/i.test(b.query)) {
+          const multi =
+            /\b(?:co-laureate|shared|both|prize|and when|difference)\b/i.test(
+              b.query,
+            )
           const people = local.filter(
             (r) =>
               /biography/i.test(r.content) ||
               (/chandra/i.test(b.query) &&
                 /www\.chandra\.harvard\.edu/i.test(r.url)) ||
               (/\b(?:spitzer|launched?|launch)\b/i.test(b.query) &&
-                /spitzer/i.test(r.title)),
+                /spitzer/i.test(r.title)) ||
+              (multi && /nobel prize summary/i.test(r.content)),
           )
           if (people.length) local = people
         }
@@ -125,9 +126,15 @@ export function createEngine({
           )
           if (subjects.length) local = subjects
         }
+        const bothEditions =
+          /\b(?:both|two|and (?:the )?(?:previous|edition before|earlier|before))\b/i.test(
+            b.query,
+          )
         const previous =
-          /\bprevious\b|edition before (?:the )?most recent/i.test(b.query) &&
-          !/\b(?:both|two|and (?:the )?previous)\b/i.test(b.query)
+          !bothEditions &&
+          /\bprevious\b|edition before (?:the )?most recent|edition before\b/i.test(
+            b.query,
+          )
         const proceedings = rank(local, b).filter((r) =>
           /proceedings/i.test(r.title),
         )
@@ -142,8 +149,7 @@ export function createEngine({
               Number(c.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0) -
               Number(a.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0),
           )
-          if (/both|two|and (?:the )?previous/i.test(b.query))
-            return { results: byYear }
+          if (bothEditions) return { results: byYear }
           return { results: byYear.slice(previous ? 1 : 0, previous ? 2 : 1) }
         }
         const releases = local.filter(
@@ -259,33 +265,37 @@ export function createEngine({
         )
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)])
         const enriched = new Map()
+        const fetched = new Map()
         async function worker() {
           while (queue.length && !deadline.aborted) {
             const row = queue.shift()
             try {
-              const response = await transport(row.url, { signal: deadline })
+              const noHash = row.url.split('#')[0]
+              let response = fetched.get(noHash)
+              if (!response) {
+                response = await transport(row.url, { signal: deadline })
+                fetched.set(noHash, response)
+              }
               if (response.status !== 200 || response.text.length > 300000)
                 continue
               const doc = extract(response.text, row.url)
-              const text = doc.slices
-                .filter((s) => s.title !== 'Untrusted text')
-                .map((s) => s.content)
-                .join(' ')
+              const pool = (
+                doc.anchored?.size
+                  ? doc.slices.filter((s) => doc.anchored.has(s.slice_id))
+                  : doc.slices
+              ).filter((s) => s.title !== 'Untrusted text')
+              const text = pool.map((s) => s.content).join(' ')
               if (text) {
                 const measurement =
                   /benchmark|real test|measur|performance/i.test(b.query) &&
-                  doc.slices.find(
-                    (s) =>
-                      s.title !== 'Untrusted text' &&
-                      /\d+\s*(?:ms\b|seconds|jobs|requests|failures|retries)|p9[59]|throughput/i.test(
-                        s.content,
-                      ),
+                  pool.find((s) =>
+                    /\d+\s*(?:ms\b|seconds|jobs|requests|failures|retries)|p9[59]|throughput/i.test(
+                      s.content,
+                    ),
                   )
                 const summary = [
                   doc.subject,
-                  ...doc.slices
-                    .filter((s) => s.title !== 'Untrusted text')
-                    .map((s) => s.title),
+                  ...pool.map((s) => s.title),
                 ]
                   .filter(Boolean)
                   .join(' ')
@@ -312,7 +322,7 @@ export function createEngine({
             ? {
                 ...row,
                 content: [
-                  (row.content || row.snippet || '').slice(0, 250),
+                  (row.content || row.snippet || '').slice(0, 900),
                   enriched.get(row.url),
                 ].join(' '),
               }
