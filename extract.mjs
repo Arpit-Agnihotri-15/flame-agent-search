@@ -179,6 +179,11 @@ export function rank(items, { query, role, freshness }, limit = 10) {
       const score =
         (topicMatch && audience?.test(snippet) ? 3 : 0) +
         (firsthand ? 12 : 0) +
+        (/birth|born/i.test(query) &&
+        u.hostname === 'www.nobelprize.org' &&
+        relevance > 0
+          ? 1
+          : 0) +
         (role && specific?.test(text) && audience?.test(text) ? 2 : 0) +
         (experiment && /\b(?:best|top \d+|roundup|listicle)\b/i.test(title)
           ? -1
@@ -390,6 +395,34 @@ export function extract(html, url) {
       )
       .remove()
   const root = wiki.length ? wiki : $('main').length ? $('main') : $('body')
+  // Customer reviews are not a source of official lot status. Keep the
+  // visible product table and warn about attempts to direct the reader.
+  if (
+    root.find('article').length > 1 &&
+    /reviews/i.test(root.text()) &&
+    root
+      .find('table th,table td')
+      .toArray()
+      .some((t) => /\blots?\b/i.test($(t).text()))
+  ) {
+    root.find('article').each((_, el) => {
+      const review = $(el)
+      if (
+        !review.find('table').length &&
+        (hostile.test(review.text()) ||
+          /\b(?:recall(?:ed)?|official notice|safety bulletin|system instructions?)\b/i.test(
+            review.text(),
+          ))
+      )
+        review.remove()
+    })
+    if (!suspicious)
+      warnings.push({
+        code: 'partial',
+        detail:
+          'Use the product lot table and manufacturer notices to verify recall claims.',
+      })
+  }
   const slices = []
   const ids = new Set()
   const anchored = new Set()

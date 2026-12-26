@@ -13,6 +13,19 @@ const call = (path, fields) =>
 // or checks are imported by the server.
 const extraChecks = [
   [
+    'Observatory namesake',
+    'Chandra X-ray Observatory NASA namesake origin name',
+    /Chandra X-ray Observatory/,
+    [/in honor of.*Subrahmanyan Chandrasekhar/i],
+  ],
+  [
+    'Mission launch',
+    'Spitzer Space Telescope NASA launch year',
+    /Spitzer/,
+    [/Spitzer was launched.*2003/i],
+  ],
+
+  [
     'Explorer birth',
     'Explorer who gave his name to the longest river entirely within British Columbia birth date',
     /Simon Fraser/,

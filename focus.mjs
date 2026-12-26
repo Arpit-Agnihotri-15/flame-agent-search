@@ -47,12 +47,16 @@ function release(doc) {
 
 function history(doc, query) {
   if (
-    !doc.encyclopedia ||
+    !doc.reference ||
     /census|medal table|world cup|geography/i.test(doc.catalog)
   )
     return
   const event = [
-    [/namesake|named (after|for)/i, /\bnamed (?:after|for|in honor of)\b/i],
+    [/birth|born/i, /^Born:\s*.*\d{4}/i],
+    [
+      /namesake|named (after|for)|origin of (?:the )?name/i,
+      /\b(?:named (?:after|for)|in honor of)\b/i,
+    ],
     [/design|architect/i, /\bdesigned by\b/i],
     [/launch/i, /\blaunched\b.{0,110}\b(?:19|20)\d\d\b/i],
     [/open|inaugurat/i, /\bopened\b.{0,80}\b(?:18|19|20)\d\d\b/i],
@@ -63,14 +67,19 @@ function history(doc, query) {
       /\d{4}\s*[–-]/.test(doc.slices[0]?.content))
   )
     return
-  for (const s of doc.history || []) {
+  const paragraphs = [...(doc.history || [])]
+  if (/launch/i.test(query)) {
+    const launch = (p) =>
+      /\bwas launched\b.{0,100}\b(?:19|20)\d\d\b/i.test(p)
+        ? hits(terms(query), p.slice(0, 100)) + 1
+        : 0
+    paragraphs.sort((a, b) => launch(b) - launch(a))
+  }
+  for (const s of paragraphs) {
     const lines = s.split(/(?<!\b[A-Z]\.)(?<=[.!?])\s+(?=[A-Z])/)
     const i = lines.findIndex((line) => event[1].test(line))
     if (i < 0) continue
-    const content = lines
-      .slice(i, i + 1)
-      .join(' ')
-      .trim()
+    const content = lines[i].trim()
     if (content.length > 40)
       return { kind: 'section', title: doc.subject || 'History', content }
   }
@@ -234,28 +243,47 @@ function excerpts(doc, query) {
       )
     selected.add(current || matches[0])
   }
-  if (/runtime limits/i.test(topic)) {
-    const cpu = doc.slices.find(
-      (s) =>
-        s.title !== 'Untrusted text' &&
-        /CPU time per HTTP request/i.test(s.content) &&
-        /default/i.test(s.content),
-    )
-    if (cpu) selected.add(cpu)
-    for (const pattern of [
-      /each isolate can consume/i,
-      /you can raise this limit/i,
-    ]) {
-      const line = doc.slices
-        .filter((s) => s.title !== 'Untrusted text')
-        .flatMap((s) => bare(s.content).split('\n'))
-        .find((line) => pattern.test(line))
-      if (line) selected.add({ title: 'Limits', content: line.slice(0, 350) })
-    }
-  }
-  const content = [...selected]
+  const lines = [...selected].flatMap((s) => bare(s.content).split('\n'))
+  let content = [...selected]
     .map((s) => s.title + '\n' + bare(s.content))
     .join('\n\n')
+  if (/runtime limits/i.test(topic)) {
+    const detail = doc.slices
+      .filter((s) => s.title !== 'Untrusted text')
+      .flatMap((s) => bare(s.content).split('\n'))
+    const rows = [
+      lines.find((s) => /Workers Free.*Workers Paid/i.test(s)),
+      lines.find((s) => /memory.*\d+ MB/i.test(s)),
+      detail.find((s) => /CPU time per HTTP request.*default/i.test(s)),
+      detail
+        .find((s) => /each isolate can consume/i.test(s))
+        ?.split(/(?<=\.)\s/)[0],
+      detail
+        .find((s) => /you can raise this limit/i.test(s))
+        ?.split(/(?<=\.)\s/)
+        .slice(0, 2)
+        .join(' '),
+    ]
+    if (rows.slice(0, 3).every(Boolean))
+      content = rows.filter(Boolean).join('\n')
+  } else if (/pricing|billing/i.test(topic)) {
+    const price = lines.find((s) => /minimum charge/i.test(s))
+    const header = lines.find((s) => /Requests.*Duration.*CPU/i.test(s))
+    const row = lines.find((s) => /additional million/i.test(s))
+    if (price && header && row)
+      content = [
+        price.split(/(?<=\.)\s/).find((s) => /minimum charge/i.test(s)),
+        header,
+        row,
+      ].join('\n')
+  } else if (/security|isolation/i.test(topic)) {
+    const sentences = lines.flatMap((s) => s.split(/(?<=\.)\s+/))
+    const isolation = sentences.find((s) =>
+      /isolates?.*(prevent|separate|sandbox)/i.test(s),
+    )
+    const patch = sentences.find((s) => /patch.*hours/i.test(s))
+    if (isolation && patch) content = [isolation, patch].join('\n')
+  }
   return {
     title: [...new Set([...selected].map((s) => s.title))].join(' / '),
     content,

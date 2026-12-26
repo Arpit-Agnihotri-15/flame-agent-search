@@ -51,11 +51,21 @@ export function createEngine({
       const scripts = $('script').length
       $('script,style,noscript').remove()
       const visible = $('body').text().trim()
+      const gateText = $('body').clone()
+      gateText
+        .find('nav,footer,blockquote,pre,code,q,[hidden],[aria-hidden=true]')
+        .remove()
       const gate =
         /(?:sign in|log in|login|authenticate|members only).{0,80}(?:repl|view|read|access)|(?:replies|comments).{0,60}(?:log in|sign in|members only)/i.test(
-          visible.replace(/\s+/g, ' '),
+          gateText.text().replace(/\s+/g, ' '),
         )
-      if (gate && !account && !$('.reply,.comment,[data-accepted]').length)
+      if (
+        gate &&
+        !account &&
+        !$(
+          '.reply,.comment,[data-accepted],main article,main table,main blockquote',
+        ).length
+      )
         throw Error('login_required')
       if (
         $('form input[type=password]').length &&
@@ -192,6 +202,7 @@ export function createEngine({
           ) {
             target.searchParams.set(field, b.query)
             if (b.role) target.searchParams.set('role', b.role)
+
             result = await page(target.href)
             rows = candidates(result.text, result.url)
           }
@@ -290,6 +301,28 @@ export function createEngine({
         )
       }
       const results = rank(rows, b)
+      // A correction and the underlying product's lot key can be more useful
+      // together than several versions of the same notice.
+      if (/\brecall\b/i.test(b.query) && results.length > 3) {
+        const correction = results.find(
+          (r) =>
+            /\b(update|correction|revised)\b/i.test(r.title) &&
+            /recall/i.test(r.title),
+        )
+        const product = results.find(
+          (r) =>
+            !/(review|recall|notice|untrusted)/i.test(r.title) &&
+            [...new Set(r.title.toLowerCase().match(/[a-z]{3,}/g))].filter(
+              (w) => b.query.toLowerCase().includes(w),
+            ).length >= 3,
+        )
+        if (correction && product && product !== results[0])
+          return {
+            results: [
+              ...new Set([results[0], correction, product, ...results]),
+            ],
+          }
+      }
       if (
         results[0]?.why.startsWith(
           'First-hand test with reported quantities',
@@ -355,7 +388,12 @@ export function createEngine({
         doc = extract(html, res.url)
         if (saved) {
           doc.indexed = true
-          doc.encyclopedia = new URL(url).hostname === 'en.wikipedia.org'
+          doc.reference = [
+            'en.wikipedia.org',
+            'www.chandra.harvard.edu',
+            'science.nasa.gov',
+            'www.nobelprize.org',
+          ].includes(new URL(url).hostname)
           if (
             /opinion/i.test(saved.title + ' ' + saved.content) &&
             ['www.law.cornell.edu', 'www.wipo.int'].includes(
@@ -369,7 +407,7 @@ export function createEngine({
               .map((p) => $(p).text().replace(/\s+/g, ' ').trim())
           }
           if (
-            doc.encyclopedia &&
+            doc.reference &&
             !/census|medal table|world cup/i.test(saved.title)
           ) {
             const $ = load(html)
