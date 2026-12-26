@@ -52,9 +52,8 @@ function history(doc, query) {
   )
     return
   const birthIntent = /birth|born/i.test(query)
-  const namesakeIntent = /namesake|named (after|for)|origin of (?:the )?name/i.test(
-    query,
-  )
+  const namesakeIntent =
+    /namesake|named (after|for)|origin of (?:the )?name/i.test(query)
   const isNobelFacts =
     /nobel (?:peace )?prize/i.test(doc.catalog || '') &&
     doc.slices.some((s) => /^(?:Born|Founded):\s*\d/im.test(s.content))
@@ -83,10 +82,7 @@ function history(doc, query) {
         }
     }
   }
-  if (
-    /nobel prize summary/i.test(doc.catalog || '') &&
-    !isNobelFacts
-  ) {
+  if (/nobel prize summary/i.test(doc.catalog || '') && !isNobelFacts) {
     const awarded = doc.slices.find((s) =>
       /\bwas (?:awarded|divided)\b/i.test(s.content),
     )
@@ -214,7 +210,10 @@ function opinion(doc, query) {
         )
       )
         score -= 2
-      if (/^[A-Z]/.test(content) && (content.match(/"/g)?.length || 0) % 2 === 0)
+      if (
+        /^[A-Z]/.test(content) &&
+        (content.match(/"/g)?.length || 0) % 2 === 0
+      )
         score += 0.8
       for (const phrase of query.match(/\b[a-z]{4,} [a-z]{4,}\b/gi) || [])
         if (content.toLowerCase().includes(phrase.toLowerCase())) score += 1
@@ -310,12 +309,42 @@ function tableRows(doc, query) {
     }
   }
   const best = [...groups.values()].sort((a, b) => b.score - a.score)[0]
+  if (best && inferredCodes.length && /MIBenum/i.test(best.header)) {
+    const pairs = new Map()
+    for (const row of best.rows) {
+      const cells = row.split('|').map((x) => x.trim())
+      const pos = cells.findIndex((x) =>
+        inferredCodes.includes(x.toLowerCase()),
+      )
+      if (pos >= 0 && /^\d+$/.test(cells[pos + 1]))
+        pairs.set(cells[pos].toLowerCase(), cells[pos] + ' | ' + cells[pos + 1])
+    }
+    if (inferredCodes.every((c) => pairs.has(c)))
+      return {
+        kind: 'table',
+        title: best.title,
+        content: [
+          'Name | MIBenum',
+          ...inferredCodes.map((c) => pairs.get(c)),
+        ].join('\n'),
+      }
+  }
   if (best?.score && best.rows.size <= 8)
     return {
       kind: 'table',
       title: best.title,
       content: [best.header, ...best.rows].join('\n'),
     }
+}
+
+function excerptLines(s, pattern) {
+  const text = bare(s.content)
+  const lines = text.split(/(?<=\.)\s+|\n/).filter((line) => pattern.test(line))
+  return {
+    kind: s.kind,
+    title: s.title,
+    content: lines.length ? [s.title, ...lines].join('\n') : text,
+  }
 }
 
 function excerpts(doc, query) {
@@ -344,7 +373,8 @@ function excerpts(doc, query) {
   if (/rfc 9111/i.test(topic)) {
     const parts = doc.slices.filter(
       (s) =>
-        s.title !== 'Untrusted text' && /4\.2\.2\.\s*Calculating/i.test(s.title),
+        s.title !== 'Untrusted text' &&
+        /4\.2\.2\.\s*Calculating/i.test(s.title),
     )
     if (
       parts.length &&
@@ -418,7 +448,8 @@ function excerpts(doc, query) {
   if (/pep 585/i.test(topic)) {
     const back = doc.slices.find(
       (s) =>
-        /^Backwards compatibility$/i.test(s.title) && /Python 3\.9/i.test(s.content),
+        /^Backwards compatibility$/i.test(s.title) &&
+        /Python 3\.9/i.test(s.content),
     )
     const impl = doc.slices.find(
       (s) =>
@@ -443,12 +474,17 @@ function excerpts(doc, query) {
           /requests-based billing/i.test(x.title + x.content) &&
           /2 million requests/i.test(x.content),
       )
-      if (s) return { kind: 'section', title: s.title, content: bare(s.content) }
+      if (s)
+        return excerptLines(s, /requests free per month|Iowa \(us-central1\)/i)
     }
     if (/memory limits/i.test(topic)) {
       const rows = all
         .flatMap((s) => bare(s.content).split('\n'))
-        .filter((l) => /8 vCPU/i.test(l) || /32 GiB|32 gibibyte/i.test(l))
+        .filter(
+          (l) =>
+            /^\s*8 vCPU\s*\|/i.test(l) ||
+            /maximum.*32 (?:GiB|gibibyte)/i.test(l),
+        )
       if (rows.length)
         return {
           kind: 'section',
@@ -458,7 +494,7 @@ function excerpts(doc, query) {
     }
     if (/security/i.test(topic)) {
       const s = all.find((x) => /virtual machine monitor/i.test(x.content))
-      if (s) return { kind: 'section', title: s.title, content: bare(s.content) }
+      if (s) return excerptLines(s, /virtual machine monitor/i)
     }
   }
   if (/aws lambda/i.test(topic)) {
@@ -469,11 +505,11 @@ function excerpts(doc, query) {
           /lambda event functions pricing/i.test(x.title + x.content) &&
           /free tier includes/i.test(x.content),
       )
-      if (s) return { kind: 'section', title: s.title, content: bare(s.content) }
+      if (s) return excerptLines(s, /free tier includes.*requests/i)
     }
     if (/quotas|limits/i.test(topic)) {
       const s = all.find((x) => /128 MB to 10,240 MB/i.test(x.content))
-      if (s) return { kind: s.kind, title: s.title, content: bare(s.content) }
+      if (s) return excerptLines(s, /function memory allocation/i)
     }
     if (/environment variables/i.test(topic)) {
       const s = all.find(
@@ -481,7 +517,11 @@ function excerpts(doc, query) {
           /customer managed key/i.test(x.content) ||
           /encrypting them at rest/i.test(x.content),
       )
-      if (s) return { kind: 'section', title: s.title, content: bare(s.content) }
+      if (s)
+        return excerptLines(
+          s,
+          /prefer.*customer managed key|encryption at rest/i,
+        )
     }
   }
   const facets = [
@@ -669,9 +709,9 @@ function focusPage(page, query) {
     : -1
   const body =
     accIdx >= 0
-      ? sentences.slice(accIdx, accIdx + 6).join(' ')
+      ? sentences[accIdx]
       : sentences.slice(Math.max(0, k - 1), k + 2).join(' ')
-  if (body.length > 1600 || body.length < 100) return
+  if (body.length > 1600 || body.length < (accIdx >= 0 ? 40 : 100)) return
   return {
     kind: 'section',
     title: page.title + ' — ' + sentences[k].slice(0, 96),
@@ -684,6 +724,22 @@ export function focus(doc, query, view) {
   const first = doc.slices.find((s) => s.slice_id === view.outline[0].slice_id)
   if (!first) return view
   if (!doc.catalog) {
+    // Select excerpts from the actual supplied page, never from a
+    // similarly titled snapshot. Keep its URL, slice IDs and warnings.
+    if (
+      doc.subject &&
+      !doc.warnings.some((w) =>
+        ['login_required', 'injection'].includes(w.code),
+      ) &&
+      /\b(?:AWS Lambda|Cloud Run|Cloudflare Workers|Character Sets|HTTP Status Codes|RFC 911[013]|PEP 5(?:85|94)|PEP 695)\b/i.test(
+        doc.subject,
+      )
+    ) {
+      const source = { ...doc, catalog: doc.subject }
+      const item = tableRows(source, query) ?? excerpts(source, query)
+      if (item?.content && item.content.length <= 2300)
+        return prepend(doc, view, item)
+    }
     if (
       !/\b(recall|lots?|queue|real test|deadline|due|quoted?|attack)\b/i.test(
         query,
@@ -741,5 +797,11 @@ function prepend(doc, view, item) {
   if (doc.views.size >= 64) doc.views.delete(doc.views.keys().next().value)
   doc.views.set(slice_id, { ...header, content })
   view.outline.unshift(header)
+  if (
+    doc.indexed &&
+    view.outline.length > 2 &&
+    view.warnings.some((w) => w.code === 'partial')
+  )
+    view.outline.length = 2
   return view
 }

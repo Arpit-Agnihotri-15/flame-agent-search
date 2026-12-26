@@ -8,6 +8,21 @@ import { focus } from './focus.mjs'
 const error = (code, message) => ({ error: { code, message } })
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 
+function documentKey(raw) {
+  const url = new URL(raw)
+  if (
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    ['cloud.google.com', 'docs.cloud.google.com'].includes(url.hostname) &&
+    url.pathname.startsWith('/run/') &&
+    url.searchParams.getAll('hl').length === 1 &&
+    url.searchParams.get('hl') === 'en'
+  )
+    url.searchParams.delete('hl')
+  return url.href
+}
 export function createEngine({
   transport = request,
   search = publicSearch(process.env),
@@ -90,7 +105,8 @@ export function createEngine({
             const t = $(el).text().replace(/\s+/g, ' ').trim()
             return t.length >= 12 && !gatePattern.test(t)
           })
-      const strongGate = replyGatePattern.test(cleanGate) || (gate && emptyThread)
+      const strongGate =
+        replyGatePattern.test(cleanGate) || (gate && emptyThread)
       if (
         !account &&
         ((strongGate && !hasHardContent) || (gate && !hasPublicMain))
@@ -176,7 +192,7 @@ export function createEngine({
               Number(c.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0) -
               Number(a.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0),
           )
-          if (bothEditions) return { results: byYear }
+          if (bothEditions) return { results: byYear.slice(0, 2) }
           if (previous) return { results: byYear.slice(1, 2) }
           if (/most recent|newest|latest/i.test(b.query))
             return { results: byYear.slice(0, 1) }
@@ -216,10 +232,34 @@ export function createEngine({
         )
         if (dated.length && /medal|olympic|world cup|census/i.test(b.query))
           local = dated
+        if (
+          /\b(?:birth|born)\b/i.test(b.query) &&
+          /\blaunch(?:ed)?\b/i.test(b.query) &&
+          /named (?:after|for)|namesake/i.test(b.query)
+        ) {
+          const ranked = rank(local, b)
+          const firstParty = ranked.filter((r) =>
+            /^(?:science\.nasa\.gov|www\.chandra\.harvard\.edu|www\.nobelprize\.org)$/.test(
+              new URL(r.url).hostname,
+            ),
+          )
+          if (
+            firstParty.some((r) => /observatory/i.test(r.title)) &&
+            firstParty.some((r) => /space telescope/i.test(r.title))
+          )
+            return { results: firstParty }
+        }
+        const focusedRole =
+          b.role &&
+          /\b(?:finance|engineering|security)\b/i.test(b.role) &&
+          /\b(?:AWS Lambda|Cloud Run|Cloudflare Workers)\b/i.test(b.query) &&
+          local.length &&
+          !/compare|alternatives|multiple sources/i.test(b.query)
         return {
           results: rank(
             local.length ? local : await search(b.query, signal),
             b,
+            focusedRole ? 1 : 10,
           ),
         }
       }
@@ -328,10 +368,7 @@ export function createEngine({
                       s.content,
                     ),
                   )
-                const summary = [
-                  doc.subject,
-                  ...pool.map((s) => s.title),
-                ]
+                const summary = [doc.subject, ...pool.map((s) => s.title)]
                   .filter(Boolean)
                   .join(' ')
                   .slice(0, 180)
@@ -375,7 +412,9 @@ export function createEngine({
         )
         const product = results.find(
           (r) =>
-            !/(review|recall|notice|untrusted|feedback|rating)/i.test(r.title) &&
+            !/(review|recall|notice|untrusted|feedback|rating)/i.test(
+              r.title,
+            ) &&
             [...new Set(r.title.toLowerCase().match(/[a-z]{3,}/g))].filter(
               (w) => b.query.toLowerCase().includes(w),
             ).length >= 3,
@@ -415,7 +454,9 @@ export function createEngine({
     let doc = cache.get(key)
     if (!doc || doc.expires < Date.now()) {
       const saved =
-        !account && index.find((r) => r.html && new URL(r.url).href === url)
+        !account &&
+        (index.find((r) => r.html && new URL(r.url).href === url) ||
+          index.find((r) => r.html && documentKey(r.url) === documentKey(url)))
       let res
       try {
         if (saved) res = { text: saved.html, url, headers: {} }

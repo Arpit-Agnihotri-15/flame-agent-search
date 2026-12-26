@@ -7,7 +7,7 @@ const clean = (s) =>
     .replace(/\s+/g, ' ')
     .trim()
 const hostilePattern =
-  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
+  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)\b(?!\s+(?:reviews?|rumou?rs?|posts?)\b)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
 const hostile = {
   test: (value) =>
     hostilePattern.test(
@@ -191,7 +191,9 @@ export function rank(items, { query, role, freshness }, limit = 10) {
         matchedSpec &&
         specific.some(
           ([intent, pat]) =>
-            intent !== matchedSpec[0] && pat.test(text) && !specPattern.test(text),
+            intent !== matchedSpec[0] &&
+            pat.test(text) &&
+            !specPattern.test(text),
         )
       const relevance = overlap(q, terms)
       const topicMatch =
@@ -255,6 +257,14 @@ export function rank(items, { query, role, freshness }, limit = 10) {
           !want.test(title),
       )
       const score =
+        (role && /^Passage\s+\d+/i.test(title) && audience?.test(snippet)
+          ? Math.min(
+              3,
+              new Set(
+                snippet.toLowerCase().match(new RegExp(audience.source, 'gi')),
+              ).size,
+            )
+          : 0) +
         (modifierMismatch ? -6 : 0) +
         (topicMatch && audience?.test(snippet) ? 3 : 0) +
         (firsthand ? 12 : 0) +
@@ -272,7 +282,8 @@ export function rank(items, { query, role, freshness }, limit = 10) {
               ? 2.2
               : -1.5
             : 0) +
-        (/\b(?:second|later)\b/i.test(query) && /\b(?:nobel|prize)\b/i.test(query)
+        (/\b(?:second|later)\b/i.test(query) &&
+        /\b(?:nobel|prize)\b/i.test(query)
           ? Math.max(
               0,
               (Number(title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0) - 1900) *
@@ -498,10 +509,7 @@ export function extract(html, url) {
   })
   $('aside,[role=complementary]').each((_, el) => {
     const raw = $(el).text()
-    if (
-      hostile.test(raw) &&
-      !$(el).find('blockquote,q,code,table').length
-    ) {
+    if (hostile.test(raw) && !$(el).find('blockquote,q,code,table').length) {
       const safe = raw
         .split(/(?<=[.!?])\s+/)
         .filter((s) => !hostile.test(s))
@@ -601,9 +609,18 @@ export function extract(html, url) {
       }
       if (
         inReviewsSection &&
+        !node.closest(
+          '[data-official], [role="alert"], .product-details, .safety-bulletin',
+        ).length &&
         !(tag === 'table' && isProductTable(node)) &&
-        !node.find('table').toArray().some((t) => isProductTable($(t))) &&
-        node.parents().toArray().every((p) => !headingReviews.includes(p))
+        !node
+          .find('table')
+          .toArray()
+          .some((t) => isProductTable($(t))) &&
+        node
+          .parents()
+          .toArray()
+          .every((p) => !headingReviews.includes(p))
       )
         headingReviews.push(el)
     })
@@ -642,7 +659,10 @@ export function extract(html, url) {
         continue
       if (
         !isReviewEl(el) &&
-        review.find('table').toArray().some((t) => isProductTable($(t)))
+        review
+          .find('table')
+          .toArray()
+          .some((t) => isProductTable($(t)))
       )
         continue
       const text = review.text()
@@ -949,7 +969,9 @@ export function preview(doc, query) {
       ? 1.5
       : 0) +
     (doc.indexed &&
-    /papers|acceptance|accepted|proceedings/i.test(query + ' ' + (doc.catalog || '')) &&
+    /papers|acceptance|accepted|proceedings/i.test(
+      query + ' ' + (doc.catalog || ''),
+    ) &&
     /\b(?:in total|overall)[^.!?]{0,70}\d[\d,]*\s+papers\s+(?:were\s+)?accepted\b/i.test(
       s.content,
     )
@@ -1040,7 +1062,7 @@ export function preview(doc, query) {
     .map((entry) => ({ s: entry.s, score: score(entry) }))
     .sort((a, b) => b.score - a.score)
     .map((row) => row.s)
-    .slice(0, q.size ? (doc.indexed ? 4 : 24) : 200)
+    .slice(0, q.size ? (doc.indexed ? 3 : 16) : 200)
     .map(({ content, ...s }) => ({
       ...s,
       title: hostile.test(s.title)

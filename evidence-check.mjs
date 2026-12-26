@@ -7,8 +7,13 @@ const run = createEngine({
     throw Error('Unexpected live request')
   },
 })
-const call = (path, fields) =>
-  run(path, { contract: 'agent-search/1', ...fields })
+const totals = []
+const call = async (path, fields) => {
+  const reply = await run(path, { contract: 'agent-search/1', ...fields })
+  if (path === '/find') totals.push(0)
+  totals[totals.length - 1] += Buffer.byteLength(JSON.stringify(reply))
+  return reply
+}
 // Evaluate just the first result and first opened slice. No answer keys
 // or checks are imported by the server.
 const extraChecks = [
@@ -147,25 +152,42 @@ const extraChecks = [
     'PostgreSQL 18',
     'PostgreSQL 18 numeric types real double precision storage bytes precision range',
     /PostgreSQL 18/,
-    [/real \| 4 bytes \| .*6 decimal digits/i, /double precision \| 8 bytes \| .*15 decimal digits/i],
+    [
+      /real \| 4 bytes \| .*6 decimal digits/i,
+      /double precision \| 8 bytes \| .*15 decimal digits/i,
+    ],
   ],
   [
     'IANA HTTP',
     'IANA HTTP Status Code Registry Misdirected Request Unprocessable Content Too Early RFC',
     /IANA HTTP Status/,
-    [/421 \| Misdirected Request/, /422 \| Unprocessable Content/, /425 \| Too Early/],
+    [
+      /421 \| Misdirected Request/,
+      /422 \| Unprocessable Content/,
+      /425 \| Too Early/,
+    ],
   ],
   [
     'IANA Charset',
     'IANA Character Sets MIBenum UTF-16BE UTF-16LE UTF-32BE UTF-32LE',
     /IANA Character Sets/,
-    [/\n[^\n]*UTF-16BE \| 1013/, /\n[^\n]*UTF-16LE \| 1014/, /\n[^\n]*UTF-32BE \| 1018/, /\n[^\n]*UTF-32LE \| 1019/],
+    [
+      /\n[^\n]*UTF-16BE \| 1013/,
+      /\n[^\n]*UTF-16LE \| 1014/,
+      /\n[^\n]*UTF-32BE \| 1018/,
+      /\n[^\n]*UTF-32LE \| 1019/,
+    ],
   ],
   [
     'IANA Charset byte order',
     'IANA character-sets byte order UTF-16 UTF-32',
     /IANA Character Sets/,
-    [/UTF-16BE \| 1013/, /UTF-16LE \| 1014/, /UTF-32BE \| 1018/, /UTF-32LE \| 1019/],
+    [
+      /UTF-16BE \| 1013/,
+      /UTF-16LE \| 1014/,
+      /UTF-32BE \| 1018/,
+      /UTF-32LE \| 1019/,
+    ],
   ],
   [
     'Nobel 1901 summary',
@@ -177,7 +199,11 @@ const extraChecks = [
     'Nobel 1901 Dunant',
     'Red Cross founder first Nobel Peace Prize',
     /Henry Dunant/,
-    [/Founder of the International Committee of the Red Cross/i, /1901/, /1828/],
+    [
+      /Founder of the International Committee of the Red Cross/i,
+      /1901/,
+      /1828/,
+    ],
   ],
   [
     'Nobel 1917 ICRC',
@@ -421,3 +447,18 @@ console.log(
   'estimated content tokens',
 )
 if (passed < checks.length) process.exitCode = 1
+else {
+  totals.sort((a, b) => a - b)
+  const median =
+    (totals[Math.floor((totals.length - 1) / 2)] +
+      totals[Math.floor(totals.length / 2)]) /
+    2
+  console.log(
+    'Median reply bytes across all three endpoints',
+    median,
+    'estimated tokens at 4 bytes/token',
+    Math.ceil(median / 4),
+    'total bytes',
+    totals.reduce((a, b) => a + b, 0),
+  )
+}
