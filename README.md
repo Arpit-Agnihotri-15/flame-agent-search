@@ -4,7 +4,7 @@ Hack the Flame 2.0 · Search for Agents
 
 ## Local engine
 
-The three endpoints are implemented on the local development branch. Use Node 22+ and Git Bash. From a fresh checkout run `npm ci --ignore-scripts`. The dynamic page test expects installed Microsoft Edge. Set BROWSER_CHANNEL=chrome for installed Chrome.
+The three endpoints are implemented in this repository. See the [project workflow](WORKFLOW.md) for the reproducible benchmark checks and Produck isolation notes. Use Node 22+ and Git Bash. From a fresh checkout run `npm ci --ignore-scripts`. The dynamic page test expects installed Microsoft Edge. Set BROWSER_CHANNEL=chrome for installed Chrome.
 
 ```bash
 node --test
