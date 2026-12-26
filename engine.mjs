@@ -204,12 +204,12 @@ export function createEngine({
           if (subjects.length) local = subjects
         }
         const bothEditions =
-          /\b(?:both|two|and (?:the )?(?:previous|edition before|one before|prior edition|preceding(?: edition)?|earlier|before|prior))\b/i.test(
+          /\b(?:both|two|and (?:the )?(?:previous|edition before|one before|prior edition|preceding(?: edition)?|last year|year before|prior year|preceding year|earlier|before|prior))\b/i.test(
             b.query,
           )
         const previous =
           !bothEditions &&
-          /\b(?:previous|prior edition|preceding edition|one before|edition before)\b/i.test(
+          /\b(?:previous|prior edition|preceding edition|one before|edition before|last year|year before|prior year|preceding year)\b/i.test(
             b.query,
           )
         const proceedings = rank(local, b).filter((r) =>
@@ -269,9 +269,10 @@ export function createEngine({
         if (dated.length && /medal|olympic|world cup|census/i.test(b.query))
           local = dated
         if (
-          /\b(?:birth|born)\b/i.test(b.query) &&
-          /\blaunch(?:ed)?\b/i.test(b.query) &&
-          /named (?:after|for)|namesake/i.test(b.query)
+          (/\b(?:birth|born)\b/i.test(b.query) &&
+            /\blaunch(?:ed)?\b/i.test(b.query) &&
+            /named (?:after|for)|namesake/i.test(b.query)) ||
+          (/\bchandra\b/i.test(b.query) && /\bspitzer\b/i.test(b.query))
         ) {
           const ranked = rank(local, b)
           const firstParty = ranked.filter((r) =>

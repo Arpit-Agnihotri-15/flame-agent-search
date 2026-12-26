@@ -431,7 +431,7 @@ export function candidates(text, url) {
           const row =
             typeof item === 'string' ? { url: item } : item._source || item
           const href = row.url || row.href || row.link || row.path
-          if (typeof href !== 'string' || !href.trim() || href.startsWith('#'))
+          if (typeof href !== 'string' || !href.trim() || href.trim() === '#')
             return []
           return [
             {
@@ -455,7 +455,7 @@ export function candidates(text, url) {
     .flatMap((el) => {
       const a = $(el),
         href = a.attr('href')
-      if (!href || href.startsWith('#')) return []
+      if (!href || href.trim() === '#') return []
       const box = a.closest('article,li,.result,tr,section').first()
       const nearby = box.length ? box : a.parent()
       // A flat list of sibling links must not lend every item the same keywords.
@@ -593,14 +593,40 @@ export function extract(html, url) {
         ),
       )
   }
+  const isProtectedNode = (node) => {
+    const attrs = [
+      node.attr('class'),
+      node.attr('id'),
+      node.attr('aria-label'),
+    ]
+      .filter(Boolean)
+      .join(' ')
+    return (
+      node.is(
+        '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
+      ) || protectedAttrs.test(attrs)
+    )
+  }
+  const hasProtectedAncestor = (node) => {
+    let cur = node
+    while (cur.length && cur[0] !== root[0]) {
+      if (isProtectedNode(cur)) return true
+      cur = cur.parent()
+    }
+    return false
+  }
+  const hasProtectedDescendant = (node) =>
+    node
+      .find('*')
+      .toArray()
+      .some((el) => isProtectedNode($(el)))
   const headingReviews = []
-  let inReviewsSection = false
-  let reviewLevel = 7
-  root
-    .find('h1,h2,h3,h4,h5,h6,article,section,div,li,p,blockquote,table')
-    .each((_, el) => {
+  function walkReviews(container, state) {
+    let local = { ...state }
+    container.children().each((_, el) => {
       const node = $(el)
       const tag = el.name
+      if (!tag) return
       if (/^h[1-6]$/.test(tag)) {
         const level = Number(tag[1])
         if (
@@ -613,33 +639,46 @@ export function extract(html, url) {
               node.text(),
             ))
         ) {
-          inReviewsSection = true
-          reviewLevel = level
-        } else if (level <= reviewLevel) {
-          inReviewsSection = false
+          local = { inReviews: true, reviewLevel: level }
+        } else if (level <= local.reviewLevel) {
+          local = { inReviews: false, reviewLevel: 7 }
         }
         return
       }
+      if (hasProtectedAncestor(node)) return
+      if (tag === 'table' && isProductTable(node)) {
+        // A product lot table ends an implicit heading-scoped review section.
+        if (!isReviewEl(el)) local = { inReviews: false, reviewLevel: 7 }
+        return
+      }
+      const hasProductTbl = node
+        .find('table')
+        .toArray()
+        .some((t) => isProductTable($(t)))
       if (
-        inReviewsSection &&
-        !node.closest(
-          '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
-        ).length &&
-        !(tag === 'table' && isProductTable(node)) &&
-        !node
-          .find('table')
-          .toArray()
-          .some((t) => isProductTable($(t))) &&
-        !node.find(
-          '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
-        ).length &&
-        node
-          .parents()
-          .toArray()
-          .every((p) => !headingReviews.includes(p))
-      )
-        headingReviews.push(el)
+        local.inReviews &&
+        !hasProductTbl &&
+        !hasProtectedDescendant(node) &&
+        !/^(?:main|body)$/.test(tag)
+      ) {
+        if (
+          node
+            .parents()
+            .toArray()
+            .every((p) => !headingReviews.includes(p))
+        )
+          headingReviews.push(el)
+        return
+      }
+      if (/^(?:section|article|div|ul|ol|dl)$/.test(tag)) {
+        const childState = isReviewEl(el)
+          ? { inReviews: true, reviewLevel: 1 }
+          : local
+        walkReviews(node, childState)
+      }
     })
+  }
+  walkReviews(root, { inReviews: false, reviewLevel: 7 })
   const reviewPageArticles =
     hasLotTable &&
     root.find('article').length > 1 &&
@@ -649,14 +688,7 @@ export function extract(html, url) {
           .toArray()
           .filter((el) => {
             const box = $(el)
-            const attrs = [box.attr('class'), box.attr('id')]
-              .filter(Boolean)
-              .join(' ')
-            return (
-              !box.find('table,h1').length &&
-              !box.is('[data-official]') &&
-              !protectedAttrs.test(attrs)
-            )
+            return !box.find('table,h1').length && !isProtectedNode(box)
           })
       : []
   const reviewCandidates = new Set([
@@ -664,20 +696,17 @@ export function extract(html, url) {
     ...headingReviews,
     ...reviewPageArticles,
   ])
+  const hasReviewHeading = $('title,h1,h2,h3')
+    .toArray()
+    .some((el) => reviewHeading.test($(el).text()))
   if (
     reviewCandidates.size &&
-    (hasLotTable || reviewHeading.test($('title,h1,h2,h3').text()))
+    (hasLotTable || hasReviewHeading || explicitReviews.length > 0)
   ) {
     let removedReview = false
     for (const el of reviewCandidates) {
       const review = $(el)
-      if (
-        !isReviewEl(el) &&
-        review.find(
-          '[data-official], [data-verified], [role="alert"], .product-details, .safety-bulletin, .official-notice, .recall-notice, .correction, .advisory, .manufacturer-note',
-        ).length
-      )
-        continue
+      if (!isReviewEl(el) && hasProtectedDescendant(review)) continue
       if (!isReviewEl(el) && review.is('table') && isProductTable(review))
         continue
       if (
@@ -767,6 +796,16 @@ export function extract(html, url) {
           ? s.split(/(?:;\s+|\s+[-—–]\s+|\s+\|\s+)/)
           : [s],
       )
+      .flatMap((s) => {
+        if (!hostile.test(s)) return [s]
+        const parts = s.split(/([,:])\s+/)
+        if (parts.length < 3) return [s]
+        const out = []
+        for (let i = 0; i < parts.length; i += 2) {
+          out.push(parts[i] + (parts[i + 1] || ''))
+        }
+        return out.some((p) => !hostile.test(p)) ? out : [s]
+      })
     let chunk = []
     let bad = null
     for (const sentence of parts) {
@@ -800,6 +839,10 @@ export function extract(html, url) {
       !scoped
     ) {
       flush()
+      if (!clean(n.text()) && !n.find('img,table,svg,canvas,figure').length) {
+        selected = true
+        return
+      }
       const previousTitle = title
       selected = true
       walk(el, true)
@@ -1020,7 +1063,7 @@ export function preview(doc, query) {
       : 0) +
     (target &&
     /https?:\/\/\S+/.test(s.content) &&
-    /\b(?:amend|modif|supersed|revis|suspend|updat|current|notice|schedule|order)/i.test(
+    /\b(?:amend|modif|supersed|revis|suspend|updat|current|notice|schedule|order|regulation|rule|register|instrument|statute|gazette|act|directive|circular|effective|temporary|interim|provisional|deposit|commenc)/i.test(
       s.content,
     )
       ? 2
@@ -1028,7 +1071,7 @@ export function preview(doc, query) {
     ((s.content.match(/https?:\/\/\S+/g)?.length || 0) >= 5 &&
     s.content.split('\n').length >= 8 &&
     !/\b(?:1[0-9]|20)\d\d\b/.test(s.content.replace(/https?:\/\/\S+/g, '')) &&
-    !/\b(?:amend|suspend|order|notice|register|statute|deposit|schedule)\b/i.test(
+    !/\b(?:amend|suspend|order|notice|register|statute|deposit|schedule|regulation|rule|gazette|instrument|effective|temporary|interim)\b/i.test(
       s.content,
     )
       ? -3

@@ -8,7 +8,7 @@ function normalized(text) {
   return String(text)
     .replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/gi, '$1')
     .replace(
-      /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,
+      /\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b/g,
       (_, d, m, y) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`,
     )
 }
@@ -53,8 +53,34 @@ export function asOf(query) {
   return raw ?? null
 }
 function monthWindow(clause) {
+  const mr = clause.match(
+    /\b([a-z]{3,9})\.?\s+(\d{4})\s*(?:through|until|to|–|—|-)\s*([a-z]{3,9})\.?\s+(\d{4})\b/i,
+  )
+  if (mr) {
+    const i1 = months.findIndex((x) =>
+      x.startsWith(mr[1].toLowerCase().slice(0, 3)),
+    )
+    const i2 = months.findIndex((x) =>
+      x.startsWith(mr[3].toLowerCase().slice(0, 3)),
+    )
+    if (i1 >= 0 && i2 >= 0) {
+      const m1 = String(i1 + 1).padStart(2, '0')
+      const m2 = String(i2 + 1).padStart(2, '0')
+      return [`${mr[2]}-${m1}-01`, `${mr[4]}-${m2}-31`]
+    }
+  }
+  const me = clause.match(/\b(?:through|until)\s+([a-z]{3,9})\.?\s+(\d{4})\b/i)
+  if (me) {
+    const idx = months.findIndex((x) =>
+      x.startsWith(me[1].toLowerCase().slice(0, 3)),
+    )
+    if (idx >= 0) {
+      const mm = String(idx + 1).padStart(2, '0')
+      return ['0000-01-01', `${me[2]}-${mm}-31`]
+    }
+  }
   const m = clause.match(
-    /\b(?:during|for|in|throughout|effective|all of|month of)\s+([a-z]{3,9})\.?\s+(\d{4})\b/i,
+    /\b(?:during|for|in|throughout|effective|all of|month of|from|starting)\s+([a-z]{3,9})\.?\s+(\d{4})\b/i,
   )
   if (!m) return null
   const idx = months.findIndex((x) =>
@@ -85,7 +111,7 @@ function clauseScore(clause, target) {
     for (let i = 0; i < dates.length - 1; i++) {
       const gap = clause.slice(dates[i].end, dates[i + 1].index)
       if (
-        /^\s*(?:[,;]?\s*(?:normal(?:\s+\w+){0,2}\s+)?(?:resum(?:es|ing)|reverts?|reverting|ends?|ending|expires?|expiring)(?:\s+on)?|through|until|to|and|–|—|-)\s*$/i.test(
+        /^\s*(?:[,;]?\s*(?:normal(?:\s+\w+){0,2}\s+)?(?:resum(?:es|ing)|reverts?|reverting|ends?|ending|expires?|expiring)(?:\s+on)?|through|until|to|and|\||–|—|-)\s*$/i.test(
           gap,
         )
       ) {
@@ -114,7 +140,7 @@ function clauseScore(clause, target) {
     )
       end = value
     else if (
-      /(?:restored(?:\s+on)?|effective(?:\s+(?:from|on|date|as of))?|valid(?:\s+(?:from|on))?|starting(?:\s+on)?|from|begins?(?:\s+on)?|beginning(?:\s+on)?|commences?(?:\s+on)?|in(?:to)? force(?:\s+(?:from|on))?|in effect(?:\s+(?:from|on))?|as of|takes effect(?:\s+on)?|applies(?:\s+(?:from|starting|on))?|on or after|resumes?(?:\s+on)?|reverts?(?:\s+on)?|changes?(?:\s+on)?)\s*[:\-]?\s*$/i.test(
+      /(?:restored(?:\s+on)?|effective(?:\s+(?:from|on|date|as of))?|with effect from|valid(?:\s+(?:from|on))?|starting(?:\s+on)?|starts(?:\s+on)?|operates(?:\s+from)?|from|begins?(?:\s+on)?|beginning(?:\s+on)?|commences?(?:\s+on)?|in(?:to)? force(?:\s+(?:from|on))?|in effect(?:\s+(?:from|on))?|as of|takes effect(?:\s+on)?|applies(?:\s+(?:from|starting|on))?|on or after|on and after|resumes?(?:\s+(?:to\s+[^.\n]{1,35}\s+)?on)?|reverts?(?:\s+(?:to\s+[^.\n]{1,35}\s+)?on)?|returns?(?:\s+(?:to\s+[^.\n]{1,35}\s+)?on)?|changes?(?:\s+(?:to\s+[^.\n]{1,35}\s+)?on)?)\s*[:\-]?\s*$/i.test(
         prefix,
       )
     )
@@ -151,5 +177,14 @@ export function applicability(text, target) {
   }
   if (best > 0)
     return inactive ? best - (onlyFutureInactive ? 0.05 : 0.5) : best
+  if (
+    inactive &&
+    onlyFutureInactive &&
+    (/\b(?:current(?:ly)?|in force|presently|at present|until further notice|remains? in effect|applies now)\b/i.test(
+      text,
+    ) ||
+      /\b(?:reverts?|resumes?|returns?)\b[^.\n]{0,40}\bon\b/i.test(text))
+  )
+    return 2.5
   return inactive ? -4 : 0
 }
