@@ -1,0 +1,146 @@
+import { load } from 'cheerio'
+import { createHash } from 'node:crypto'
+import { request, render } from './network.mjs'
+import { publicSearch } from './public-search.mjs'
+import { rank, candidates, extract, preview } from './extract.mjs'
+
+const error = (code, message) => ({ error: { code, message } })
+const digest = (text) => createHash('sha256').update(text).digest('hex')
+
+export function createEngine({
+  transport = request,
+  search = publicSearch(process.env),
+  index = [],
+} = {}) {
+  const cache = new Map()
+  return async function run(path, b, signal = AbortSignal.timeout(17000)) {
+    if (b?.contract !== 'agent-search/1')
+      return error('unsupported', 'Expected agent-search/1.')
+    const account = b.account
+    const origin = account ? new URL(account.login_url).origin : null
+    const cookie = account?.cookie
+    async function get(url, depth = 0) {
+      if (depth > 4 || (account && new URL(url).origin !== origin))
+        throw Error('blocked')
+      const result = await transport(url, { signal, cookie })
+      if (
+        result.status >= 300 &&
+        result.status < 400 &&
+        result.headers.location
+      )
+        return get(new URL(result.headers.location, url).href, depth + 1)
+      if (result.status === 404) throw Error('not_found')
+      if (result.status === 401 || result.status === 403)
+        throw Error('login_required')
+      if (result.status >= 400) throw Error('blocked')
+      return { ...result, url }
+    }
+    async function page(url) {
+      const res = await get(url)
+      if (/json|text\/plain/.test(res.headers['content-type'])) return res
+      const $ = load(res.text)
+      const scripts = $('script').length
+      $('script,style,noscript').remove()
+      const visible = $('body').text().trim()
+      if (
+        scripts &&
+        (visible.length < 160 ||
+          /loading|enable javascript|show replies/i.test(visible) ||
+          $('#root:empty,#app:empty').length)
+      ) {
+        try {
+          res.text = await render(res.url, res.text, get, signal)
+        } catch {
+          res.partial = true
+        }
+      }
+      return res
+    }
+    if (path === '/find') {
+      if (typeof b.query !== 'string' || !b.query.trim())
+        return error('unsupported', 'A query is required.')
+      if (!b.source?.search_url) {
+        if (account || b.source) return { results: [] }
+        const terms = b.query.toLowerCase().split(/\s+/)
+        const local = index.filter((r) =>
+          terms.some((t) =>
+            [r.title, r.content, r.url].join(' ').toLowerCase().includes(t),
+          ),
+        )
+        return {
+          results: rank(
+            local.length ? local : await search(b.query, signal),
+            b,
+          ),
+        }
+      }
+      const raw = b.source.search_url
+      const u = new URL(
+        raw.replace(/\{(?:query|q)\}/g, encodeURIComponent(b.query)),
+      )
+      if (!/\{(?:query|q)\}/.test(raw))
+        u.searchParams.set(u.searchParams.has('query') ? 'query' : 'q', b.query)
+      if (b.role) u.searchParams.set('role', b.role)
+      const result = await page(u.href)
+      const rows = candidates(result.text, result.url)
+      return {
+        results: rank(
+          rows.filter((row) => !account || new URL(row.url).origin === origin),
+          b,
+        ),
+      }
+    }
+    if (!['/inspect', '/open'].includes(path) || typeof b.url !== 'string')
+      return error('unsupported', 'Invalid endpoint or URL.')
+    const url = new URL(b.url).href
+    if (account && new URL(url).origin !== origin) throw Error('blocked')
+    const key = digest(JSON.stringify([url, account]))
+    let doc = cache.get(key)
+    if (!doc || doc.expires < Date.now()) {
+      const saved = !account && index.find((r) => r.url === url && r.html)
+      let res
+      try {
+        res = saved ? { text: saved.html, url, headers: {} } : await page(url)
+      } catch (e) {
+        if (e.message !== 'login_required') throw e
+        if (path === '/inspect')
+          return {
+            outline: [],
+            warnings: [
+              {
+                code: 'login_required',
+                detail: 'A valid session is required.',
+              },
+            ],
+          }
+        return error('blocked', 'A valid session is required.')
+      }
+      let html = res.text
+      if (/json|text\/plain/.test(res.headers['content-type']))
+        html =
+          '<pre>' +
+          html.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
+          '</pre>'
+      doc = extract(html, res.url)
+      if (res.partial)
+        doc.warnings.push({
+          code: 'partial',
+          detail: 'Dynamic rendering failed. Static content only.',
+        })
+      doc.expires = Date.now() + 300000
+      if (cache.size >= 24) cache.delete(cache.keys().next().value)
+      cache.set(key, doc)
+    }
+    if (path === '/inspect') return preview(doc, b.query)
+    const s = doc.slices.find((s) => s.slice_id === b.slice_id)
+    if (!s)
+      return error('not_found', 'Unknown or expired slice. Inspect again.')
+    return {
+      slice_id: s.slice_id,
+      kind: s.kind,
+      content: s.content,
+      date: doc.date,
+      warnings: doc.warnings,
+    }
+  }
+}

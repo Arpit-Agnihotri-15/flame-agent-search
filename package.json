@@ -1,7 +1,21 @@
 {
-  "name":"flame-agent-search",
-  "private":true,
-  "type":"module",
-  "engines":{"node":">=22"},
-  "scripts":{"start":"node server.mjs","test":"node --test","setup":"node setup.mjs"}
+  "name": "flame-agent-search",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "setup": "node setup.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "ipaddr.js": "^2.5.0",
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
 }
