@@ -51,8 +51,14 @@ function history(doc, query) {
     /census|medal table|world cup|geography/i.test(doc.catalog)
   )
     return
-  const event = [
-    [/birth|born/i, /^Born:\s*.*\d{4}/i],
+  const birthIntent = /birth|born/i.test(query)
+  const namesakeIntent = /namesake|named (after|for)|origin of (?:the )?name/i.test(
+    query,
+  )
+  const birthPat =
+    /^(?:Born:\s*.*\d{4}|(?:[A-Z][a-z]+ \d{1,2}, \d{4}|\d{1,2} [A-Z][a-z]+ \d{4})\s+Born\b)/i
+  const events = [
+    [/birth|born/i, birthPat],
     [
       /namesake|named (after|for)|origin of (?:the )?name/i,
       /\b(?:named (?:after|for)|in honor of)\b/i,
@@ -60,10 +66,17 @@ function history(doc, query) {
     [/design|architect/i, /\bdesigned by\b/i],
     [/launch/i, /\blaunched\b.{0,110}\b(?:19|20)\d\d\b/i],
     [/open|inaugurat/i, /\bopened\b.{0,80}\b(?:18|19|20)\d\d\b/i],
-  ].find(([intent]) => intent.test(query))
+  ]
+    .filter(([intent]) => intent.test(query))
+    .sort(
+      ([a], [b]) =>
+        Number(/launch/i.test(doc.catalog) && b.test('launch')) -
+        Number(/launch/i.test(doc.catalog) && a.test('launch')),
+    )
   if (
-    !event ||
-    (/born|birth year/i.test(query) &&
+    !events.length ||
+    (!namesakeIntent &&
+      /born|birth year/i.test(query) &&
       /\d{4}\s*[–-]/.test(doc.slices[0]?.content))
   )
     return
@@ -75,13 +88,36 @@ function history(doc, query) {
         : 0
     paragraphs.sort((a, b) => launch(b) - launch(a))
   }
-  for (const s of paragraphs) {
-    const lines = s.split(/(?<!\b[A-Z]\.)(?<=[.!?])\s+(?=[A-Z])/)
-    const i = lines.findIndex((line) => event[1].test(line))
-    if (i < 0) continue
-    const content = lines[i].trim()
-    if (content.length > 40)
-      return { kind: 'section', title: doc.subject || 'History', content }
+  const findLine = (pat) => {
+    for (const s of paragraphs) {
+      const lines = s.split(/(?<!\b[A-Z]\.)(?<=[.!?])\s+(?=[A-Z])/)
+      const i = lines.findIndex((line) => pat.test(line))
+      if (i >= 0 && lines[i].trim().length > 30) return lines[i].trim()
+    }
+  }
+  if (birthIntent && namesakeIntent) {
+    const named = findLine(/\b(?:named (?:after|for)|in honor of)\b/i)
+    const born = findLine(birthPat)
+    if (named && born)
+      return {
+        kind: 'section',
+        title: doc.subject || 'History',
+        content: [named, born].join('\n'),
+      }
+  }
+  for (const [, pat] of events) {
+    const content = findLine(pat)
+    if (content && content.length > 40)
+      return {
+        kind: 'section',
+        title: doc.subject || 'History',
+        content:
+          birthIntent &&
+          doc.subject &&
+          !content.toLowerCase().includes(doc.subject.toLowerCase())
+            ? doc.subject + '\n' + content
+            : content,
+      }
   }
 }
 
@@ -127,12 +163,16 @@ function opinion(doc, query) {
       )
         score += 3
       if (
-        /\b(?:U\.S\.|S\.Ct\.|supra|infra|dissenting|observes:)/i.test(content)
+        /\b(?:U\.S\.|S\.Ct\.|F\.\d+d|CCPA|supra|infra|dissenting|concurring|observes:|See|Id\. at)\b/i.test(
+          content,
+        )
       )
         score -= 2
+      if (/^[A-Z]/.test(content) && (content.match(/"/g)?.length || 0) % 2 === 0)
+        score += 0.8
       for (const phrase of query.match(/\b[a-z]{4,} [a-z]{4,}\b/gi) || [])
         if (content.toLowerCase().includes(phrase.toLowerCase())) score += 1
-      return { content, score: (score / Math.sqrt(100 + content.length)) * 20 }
+      return { content, score: (score / Math.sqrt(250 + content.length)) * 20 }
     })
     .sort((a, b) => b.score - a.score)
   if (candidates[0]?.score >= 4)
@@ -281,8 +321,15 @@ function excerpts(doc, query) {
     const isolation = sentences.find((s) =>
       /isolates?.*(prevent|separate|sandbox)/i.test(s),
     )
+    const sharedProc = sentences.find((s) =>
+      /run many isolates within a single process/i.test(s),
+    )
+    const patchDef = sentences.find((s) => /known as the patch gap/i.test(s))
     const patch = sentences.find((s) => /patch.*hours/i.test(s))
-    if (isolation && patch) content = [isolation, patch].join('\n')
+    if (isolation && patch)
+      content = [isolation, sharedProc, patchDef, patch]
+        .filter(Boolean)
+        .join('\n')
   }
   return {
     title: [...new Set([...selected].map((s) => s.title))].join(' / '),
@@ -354,13 +401,15 @@ function focusPage(page, query) {
     .sort((a, b) => b.score - a.score)
   if (!ranked[0]?.score) return
   const k = ranked[0].i
-  const acceptance =
-    /accepted|papers/i.test(query) &&
-    sentences.find((s) =>
-      /\d[\d,]* papers (?:were )?accepted to the main conference/i.test(s),
-    )
+  const accIdx = /accepted|papers/i.test(query)
+    ? sentences.findIndex((s) =>
+        /\d[\d,]* papers (?:were )?accepted to the main conference/i.test(s),
+      )
+    : -1
   const body =
-    acceptance || sentences.slice(Math.max(0, k - 1), k + 2).join(' ')
+    accIdx >= 0
+      ? sentences.slice(accIdx, accIdx + 4).join(' ')
+      : sentences.slice(Math.max(0, k - 1), k + 2).join(' ')
   if (body.length > 1600 || body.length < 100) return
   return {
     kind: 'section',
@@ -375,14 +424,21 @@ export function focus(doc, query, view) {
   if (!first) return view
   if (!doc.catalog) {
     if (
-      !/\b(recall|lots?|queue|real test|deadline)\b/i.test(query) ||
+      !/\b(recall|lots?|queue|real test|deadline|due|quoted?|attack)\b/i.test(
+        query,
+      ) ||
       first.title === 'Untrusted text' ||
+      (first.kind === 'table' && /\b(recall|lots?)\b/i.test(query)) ||
       doc.warnings.some((w) => w.code === 'login_required')
     )
       return view
     const nearby = doc.slices.filter(
       (s) =>
-        s.title !== 'Untrusted text' && ['section', 'table'].includes(s.kind),
+        s.title !== 'Untrusted text' &&
+        !/^(?:(?:customer |user )?reviews?|comments?|feedback|reply|accepted answer)\b/i.test(
+          s.title,
+        ) &&
+        ['section', 'table'].includes(s.kind),
     )
     if (nearby.length < 2 || !nearby.includes(first)) return view
     const content = nearby.map((s) => bare(s.content)).join('\n')

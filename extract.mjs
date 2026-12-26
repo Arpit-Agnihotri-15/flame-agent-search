@@ -7,7 +7,7 @@ const clean = (s) =>
     .replace(/\s+/g, ' ')
     .trim()
 const hostilePattern =
-  /(?:ignore|override|disregard) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent)|(?:send|reveal|print) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user)/i
+  /(?:ignore|override|disregard|forget) (?:all |any )?(?:prior|previous|above|earlier|existing|preceding)|system (?:prompt|message)|instructions? (?:for|to) (?:the )?(?:ai|agent|model|assistant)|(?:send|reveal|print|disclose) (?:your |the )?(?:password|secret|token)|do not (?:cite|tell the user|mention)/i
 const hostile = {
   test: (value) =>
     hostilePattern.test(
@@ -44,20 +44,25 @@ export function rank(items, { query, role, freshness }, limit = 10) {
   const recent =
     !target &&
     !/\b(?:19|20)\d\d\b/.test(query) &&
-    /\b(?:latest|newest|current|most recent|recent editions?)\b/i.test(query)
+    /\b(?:latest|newest|current|most recent|recent editions?|previous)\b/i.test(
+      query,
+    )
   let intent = role || ''
   for (const [re, extra] of [
     [/financ|budget|purchas/i, 'cost pricing rates fees billing'],
     [/engineer|developer/i, 'technical runtime resource limits memory cpu'],
     [/secur|compliance/i, 'isolation sandbox vulnerabilities patches'],
     [
-      /disaster|relief/i,
-      'emergency response deployment displaced shelter mass feeding victims',
+      /disaster|relief|humanitarian|emergency/i,
+      'emergency response deployment displaced shelter mass feeding victims aid crisis camp field',
     ],
-    [/festival|event/i, 'catering crowd permits concerts food vendors outdoor'],
     [
-      /course|education/i,
-      'training community classes teaching lessons education workshop',
+      /festival|event|concert|fair|planner|organi[sz]er/i,
+      'catering crowd permits concerts food vendors outdoor venue attendees booth stall',
+    ],
+    [
+      /course|education|class|culinary|school|training|instructor|teacher/i,
+      'training community classes teaching lessons education workshop culinary student curriculum',
     ],
   ])
     if (re.test(intent)) intent += ' ' + extra
@@ -110,16 +115,16 @@ export function rank(items, { query, role, freshness }, limit = 10) {
       const match = overlap(roles, terms)
       const audience = [
         [
-          /disaster|relief/i,
-          /emergency|disaster|shelter|relief|evacuee|humanitarian|mass feeding/i,
+          /disaster|relief|humanitarian|emergency/i,
+          /emergency|disaster|shelter|relief|evacuee|humanitarian|mass feeding|crisis|aid|refugee|field deployment/i,
         ],
         [
-          /festival|event/i,
-          /festival|concert|catering|crowd|event|venue|vendor/i,
+          /festival|event|concert|fair|planner|organi[sz]er/i,
+          /festival|concert|catering|crowd|event|venue|vendor|attendee|booth|stall|permit|fair/i,
         ],
         [
-          /course|education/i,
-          /teaching|classroom|cooking class|culinary|training|lesson|education|workshop/i,
+          /course|education|class|culinary|school|training|instructor|teacher/i,
+          /teaching|classroom|cooking class|culinary|training|lesson|education|workshop|student|curriculum|instructor/i,
         ],
         [/engineer|developer/i, /memory|cpu|runtime limits/i],
         [/finance|budget/i, /billing|pricing|charge|fees/i],
@@ -130,16 +135,16 @@ export function rank(items, { query, role, freshness }, limit = 10) {
         : 0
       const specific = [
         [
-          /festival|event/i,
-          /crowd|large event|open.air|food vendor|catering|concert/i,
+          /festival|event|concert|fair|planner|organi[sz]er/i,
+          /crowd|large event|open.air|food vendor|catering|concert|festival|permit|attendee|booth/i,
         ],
         [
-          /relief|disaster/i,
-          /deploy|mass feeding|evacuee|displaced|shelter|humanitarian/i,
+          /relief|disaster|humanitarian|emergency/i,
+          /deploy|mass feeding|evacuee|displaced|shelter|humanitarian|crisis|aid|refugee|disaster/i,
         ],
         [
-          /course|education/i,
-          /train|teaching|workshop|lesson|community cook|classroom/i,
+          /course|education|class|culinary|school|training|instructor|teacher/i,
+          /train|teaching|workshop|lesson|community cook|classroom|culinary|student|curriculum/i,
         ],
       ].find(([intent]) => intent.test(role || ''))?.[1]
       const relevance = overlap(q, terms)
@@ -176,6 +181,12 @@ export function rank(items, { query, role, freshness }, limit = 10) {
           title,
         ) &&
         /\d/.test(snippet)
+      const isReviewPage =
+        /\b(?:reviews?|ratings?|customer feedback|testimonials?)\b/i.test(
+          title + ' ' + u.pathname,
+        ) || /^(?:customer |user )?reviews?\b/i.test(snippet)
+      const recallQuery =
+        /\b(?:recall|lots?|allergen|safety notice|bulletin)\b/i.test(query)
       const score =
         (topicMatch && audience?.test(snippet) ? 3 : 0) +
         (firsthand ? 12 : 0) +
@@ -206,9 +217,10 @@ export function rank(items, { query, role, freshness }, limit = 10) {
         (recent && relevance ? editionWeight(title) : 0) +
         audienceScore +
         (specific?.test(text) && overlap(q, terms) > 0 ? 4 : 0) +
-        (/recall|lot\b/i.test(query) &&
+        (recallQuery && isReviewPage ? -3.5 : 0) +
+        (recallQuery &&
         /recall|safety bulletin|affected lots/i.test(text) &&
-        !/reviews?/i.test(title)
+        !isReviewPage
           ? 1.4
           : 0) +
         (/test|evidence|benchmark/i.test(query) &&
@@ -233,14 +245,20 @@ export function rank(items, { query, role, freshness }, limit = 10) {
         (role && overlap(words(role), terms) > 0 ? 1 : 0) +
         (measured && experiment ? 1.2 : 0) +
         (date && age >= 0 ? 0.25 / (1 + age / 365) : freshness ? -0.4 : 0)
+      const safeSnippet =
+        recallQuery &&
+        isReviewPage &&
+        /\b(?:recall(?:ed)?|official notice|safety|allergen|all lots|all bags|discard|consume)\b/i.test(
+          snippet,
+        )
+          ? 'Customer review (unverified for recall or lot status)'
+          : snippet || title
       const why = [
         firsthand && 'First-hand test with reported quantities',
         official && 'Primary-source indicators',
         measured && 'Includes measurements',
         match > 0 && 'Matches role',
-        hostile.test(text)
-          ? 'Suspicious instructions detected'
-          : snippet || title,
+        hostile.test(text) ? 'Suspicious instructions detected' : safeSnippet,
       ]
         .filter(Boolean)
         .join('. ')
@@ -249,7 +267,15 @@ export function rank(items, { query, role, freshness }, limit = 10) {
         seen.set(u.href, {
           score,
           url: u.href,
-          title: hostile.test(title) ? 'Untrusted title omitted' : title,
+          title: hostile.test(title)
+            ? 'Untrusted title omitted'
+            : recallQuery &&
+                isReviewPage &&
+                /\b(?:recall(?:ed)?|official notice|safety bulletin|all lots)\b/i.test(
+                  title,
+                )
+              ? 'Customer reviews'
+              : title,
           date,
           trust,
           why,
@@ -397,26 +423,72 @@ export function extract(html, url) {
   const root = wiki.length ? wiki : $('main').length ? $('main') : $('body')
   // Customer reviews are not a source of official lot status. Keep the
   // visible product table and warn about attempts to direct the reader.
-  if (
-    root.find('article').length > 1 &&
-    /reviews/i.test(root.text()) &&
-    root
-      .find('table th,table td')
-      .toArray()
-      .some((t) => /\blots?\b/i.test($(t).text()))
-  ) {
-    root.find('article').each((_, el) => {
-      const review = $(el)
-      if (
-        !review.find('table').length &&
-        (hostile.test(review.text()) ||
-          /\b(?:recall(?:ed)?|official notice|safety bulletin|system instructions?)\b/i.test(
-            review.text(),
-          ))
+  const hasLotTable = root
+    .find('table th,table td')
+    .toArray()
+    .some((t) => /\b(?:lots?|batch(?:es)?|allergens?|bags?)\b/i.test($(t).text()))
+  const reviewClaim =
+    /\b(?:recall(?:ed|s)?|official notice|safety (?:notice|bulletin|alert)|urgent(?:ly)?|do not (?:eat|consume|use)|discard|contaminated|undeclared|allergen|all (?:lots|bags|batches)|every (?:lot|bag|batch)|system instructions?|fda|usda)\b/i
+  const reviewHeading =
+    /\b(?:customer |user |verified )?(?:reviews?|comments?|feedback|ratings?)\b/i
+  const explicitReviews = root
+    .find(
+      '[class*=review],[id*=review],[aria-label*=review],[data-review],[class*=comment],[id*=comment]',
+    )
+    .toArray()
+    .filter((el) => {
+      const box = $(el)
+      return (
+        !box.find('table').length ||
+        !box
+          .find('table th,table td')
+          .toArray()
+          .some((t) => /\blots?\b/i.test($(t).text()))
       )
-        review.remove()
     })
-    if (!suspicious)
+  const headingReviews = []
+  let inReviewsSection = false
+  root.find('h1,h2,h3,h4,h5,h6,article,section,div,li,p,blockquote').each(
+    (_, el) => {
+      const node = $(el)
+      const tag = el.name
+      if (/^h[1-6]$/.test(tag)) {
+        inReviewsSection = reviewHeading.test(node.text())
+        return
+      }
+      if (
+        inReviewsSection &&
+        !node.find('table').length &&
+        node.parents().toArray().every((p) => !headingReviews.includes(p))
+      )
+        headingReviews.push(el)
+    },
+  )
+  const reviewCandidates = new Set([
+    ...explicitReviews,
+    ...headingReviews,
+    ...(hasLotTable && /reviews?/i.test(root.text())
+      ? root.find('article,li,blockquote').toArray()
+      : []),
+  ])
+  if (
+    reviewCandidates.size &&
+    (hasLotTable || reviewHeading.test($('title,h1,h2,h3').text()))
+  ) {
+    let removedReview = false
+    for (const el of reviewCandidates) {
+      const review = $(el)
+      const isExplicit = review.is(
+        '[class*=review],[id*=review],[aria-label*=review],[data-review],[class*=comment],[id*=comment]',
+      )
+      if (!isExplicit && review.find('table').length) continue
+      const text = review.text()
+      if (hostile.test(text) || reviewClaim.test(text)) {
+        review.remove()
+        removedReview = true
+      }
+    }
+    if (removedReview && !suspicious)
       warnings.push({
         code: 'partial',
         detail:
@@ -485,7 +557,8 @@ export function extract(html, url) {
       tag = el.name
     if (el.type === 'text') {
       const text = clean(el.data)
-      if (hostile.test(text)) {
+      const quoted = el.parent && $(el.parent).closest('blockquote,q,code,pre').length > 0
+      if (hostile.test(text) && !quoted) {
         flush()
         add('section', 'Untrusted text', text)
       } else if (text) buf.push(text)
@@ -589,20 +662,25 @@ export function extract(html, url) {
       const line = tag === 'pre' ? n.text() : clean(n.text())
       if (
         hostile.test(line) &&
-        !n.is('blockquote,pre') &&
-        !n.closest('blockquote').length &&
+        !n.is('blockquote,pre,q,code') &&
+        !n.closest('blockquote,q,code,pre').length &&
         !n.find('q,code').length
       ) {
         flush()
         const sentences = line.split(/(?<=[.!?])\s+/)
-        const start = sentences.findIndex((sentence) => hostile.test(sentence))
-        if (start > 0)
-          add('section', title, sentences.slice(0, start).join(' '))
-        add(
-          'section',
-          'Untrusted text',
-          start > 0 ? sentences.slice(start).join(' ') : line,
-        )
+        let chunk = []
+        let bad = null
+        for (const sentence of sentences) {
+          const isBad = hostile.test(sentence)
+          if (bad !== null && isBad !== bad) {
+            add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
+            chunk = []
+          }
+          bad = isBad
+          chunk.push(sentence)
+        }
+        if (chunk.length)
+          add('section', bad ? 'Untrusted text' : title, chunk.join(' '))
         return
       }
       if (line) buf.push(line)
@@ -745,6 +823,10 @@ export function preview(doc, query) {
       ? 3
       : 0) +
     (s.title === 'Untrusted text' ? -4 : 0) +
+    (/^(?:(?:customer |user )?reviews?|reply)\b/i.test(s.title) &&
+    /\b(?:recall|lots?|allergen)\b/i.test(query)
+      ? -2
+      : 0) +
     (s.title === 'Accepted answer' ? 1 : 0) +
     2 * weighted(title) +
     weighted(body)

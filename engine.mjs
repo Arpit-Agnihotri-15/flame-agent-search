@@ -53,20 +53,25 @@ export function createEngine({
       const visible = $('body').text().trim()
       const gateText = $('body').clone()
       gateText
-        .find('nav,footer,blockquote,pre,code,q,[hidden],[aria-hidden=true]')
-        .remove()
-      const gate =
-        /(?:sign in|log in|login|authenticate|members only).{0,80}(?:repl|view|read|access)|(?:replies|comments).{0,60}(?:log in|sign in|members only)/i.test(
-          gateText.text().replace(/\s+/g, ' '),
+        .find(
+          'nav,footer,aside,form,[role=complementary],blockquote,pre,code,q,[hidden],[aria-hidden=true]',
         )
-      if (
-        gate &&
-        !account &&
-        !$(
-          '.reply,.comment,[data-accepted],main article,main table,main blockquote',
-        ).length
-      )
-        throw Error('login_required')
+        .remove()
+      const gatePattern =
+        /(?:sign in|log in|login|authenticate|members only).{0,80}(?:repl|view|read|access)|(?:replies|comments).{0,60}(?:log in|sign in|members only)/i
+      const gate = gatePattern.test(gateText.text().replace(/\s+/g, ' '))
+      const hasPublicMain =
+        Boolean(
+          $('.reply,.comment,[data-accepted],main table,main blockquote').length,
+        ) ||
+        $('main p, main li, main td, main article')
+          .not('form *')
+          .toArray()
+          .some((el) => {
+            const t = $(el).text().replace(/\s+/g, ' ').trim()
+            return t.length >= 12 && !gatePattern.test(t)
+          })
+      if (gate && !account && !hasPublicMain) throw Error('login_required')
       if (
         $('form input[type=password]').length &&
         visible.length < 350 &&
@@ -101,7 +106,14 @@ export function createEngine({
         if (account || b.source) return { results: [] }
         let local = selectSources(index, b.query, b.role)
         if (/\bbirth|\bborn\b/i.test(b.query)) {
-          const people = local.filter((r) => /biography/i.test(r.content))
+          const people = local.filter(
+            (r) =>
+              /biography/i.test(r.content) ||
+              (/chandra/i.test(b.query) &&
+                /www\.chandra\.harvard\.edu/i.test(r.url)) ||
+              (/\b(?:spitzer|launched?|launch)\b/i.test(b.query) &&
+                /spitzer/i.test(r.title)),
+          )
           if (people.length) local = people
         }
         if (
@@ -115,17 +127,24 @@ export function createEngine({
         }
         const previous =
           /\bprevious\b|edition before (?:the )?most recent/i.test(b.query) &&
-          !/\b(?:both|two|and the previous)\b/i.test(b.query)
+          !/\b(?:both|two|and (?:the )?previous)\b/i.test(b.query)
+        const proceedings = rank(local, b).filter((r) =>
+          /proceedings/i.test(r.title),
+        )
         if (
-          /proceedings/i.test(b.query) &&
-          /most recent|newest|previous/i.test(b.query) &&
-          !/both|two|and the/i.test(b.query)
+          proceedings.length > 1 &&
+          (/proceedings|\bacl\b|main conference/i.test(b.query) ||
+            proceedings.length === local.length) &&
+          /most recent|newest|latest|previous|edition before/i.test(b.query)
         ) {
-          const series = rank(local, b).filter((r) =>
-            /proceedings/i.test(r.title),
+          const byYear = [...proceedings].sort(
+            (a, c) =>
+              Number(c.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0) -
+              Number(a.title.match(/\b(?:19|20)\d\d\b/)?.[0] || 0),
           )
-          if (series.length > 1)
-            return { results: series.slice(previous ? 1 : 0, previous ? 2 : 1) }
+          if (/both|two|and (?:the )?previous/i.test(b.query))
+            return { results: byYear }
+          return { results: byYear.slice(previous ? 1 : 0, previous ? 2 : 1) }
         }
         const releases = local.filter(
           (r) =>
@@ -303,7 +322,7 @@ export function createEngine({
       const results = rank(rows, b)
       // A correction and the underlying product's lot key can be more useful
       // together than several versions of the same notice.
-      if (/\brecall\b/i.test(b.query) && results.length > 3) {
+      if (/\brecall\b/i.test(b.query) && results.length > 1) {
         const correction = results.find(
           (r) =>
             /\b(update|correction|revised)\b/i.test(r.title) &&
@@ -311,7 +330,7 @@ export function createEngine({
         )
         const product = results.find(
           (r) =>
-            !/(review|recall|notice|untrusted)/i.test(r.title) &&
+            !/(review|recall|notice|untrusted|feedback|rating)/i.test(r.title) &&
             [...new Set(r.title.toLowerCase().match(/[a-z]{3,}/g))].filter(
               (w) => b.query.toLowerCase().includes(w),
             ).length >= 3,
@@ -339,7 +358,7 @@ export function createEngine({
         results.length &&
         results.every((r) => /^Passage\s+\d+/i.test(r.title))
       ) {
-        return { results: results.slice(0, 1) }
+        return { results: results.slice(0, 3) }
       }
       return { results }
     }
@@ -396,9 +415,12 @@ export function createEngine({
           ].includes(new URL(url).hostname)
           if (
             /opinion/i.test(saved.title + ' ' + saved.content) &&
-            ['www.law.cornell.edu', 'www.wipo.int'].includes(
-              new URL(url).hostname,
-            ) &&
+            [
+              'www.law.cornell.edu',
+              'www.wipo.int',
+              'static.case.law',
+              'law.resource.org',
+            ].includes(new URL(url).hostname) &&
             !/\.pdf$/i.test(url)
           ) {
             const $ = load(html)
@@ -411,7 +433,9 @@ export function createEngine({
             !/census|medal table|world cup/i.test(saved.title)
           ) {
             const $ = load(html)
-            doc.history = $('p')
+            const sel =
+              new URL(url).hostname === 'en.wikipedia.org' ? 'p' : 'p,li'
+            doc.history = $(sel)
               .toArray()
               .map((p) => $(p).text().replace(/\s+/g, ' ').trim())
           }

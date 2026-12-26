@@ -64,7 +64,16 @@ async function build(row) {
   }
   if (Buffer.from(data.subarray(0, 5)).toString() === '%PDF-')
     row.html = await pages(data)
-  else {
+  else if (data[0] === 0x7b) {
+    const obj = JSON.parse(new TextDecoder().decode(data))
+    const paras = (obj.casebody?.opinions || [])
+      .flatMap((o) => String(o.text || '').split('\n'))
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((p) => '<p>' + escape(p) + '</p>')
+      .join('')
+    row.html = '<main><h1>' + escape(obj.name || row.title) + '</h1>' + paras + '</main>'
+  } else {
     const $ = load(new TextDecoder().decode(data))
     $('script,style,nav,footer,form,template,svg,sup.reference').remove()
     row.html = $('main').length
