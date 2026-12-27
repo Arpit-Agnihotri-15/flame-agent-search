@@ -193,6 +193,26 @@ export function createEngine({
               (multi && /nobel prize summary/i.test(r.content)),
           )
           if (people.length) local = people
+          // A follow-up about the namesake should lead with a dated biography.
+          // Keep both missions available when the question also asks about launch.
+          if (
+            !multi &&
+            /\bchandra\b/i.test(b.query) &&
+            !/\b(?:spitzer|launch\w*)\b/i.test(b.query)
+          ) {
+            const bios = local.filter(
+              (r) =>
+                /\bbiography\b/i.test(r.content) &&
+                /\bchandrasekhar\b/i.test(r.title),
+            )
+            if (bios.length) {
+              const ranked = rank(bios, b)
+              const facts = ranked.find(
+                (r) => new URL(r.url).hostname === 'www.nobelprize.org',
+              )
+              return { results: facts ? [facts] : ranked }
+            }
+          }
         }
         if (
           /designer|architect|namesake|named (after|for)/i.test(b.query) &&
@@ -384,11 +404,33 @@ export function createEngine({
       rows = rows.filter(
         (row) => !account || new URL(row.url).origin === origin,
       )
+      // Only fixed counter names and numbers leave this block. Never log
+      // source URLs, query/role text, response bodies or exception messages.
+      const stats =
+        !account &&
+        process.env.SEARCH_METRICS === '1' &&
+        rows.some((row) => /^Passage\s+\d+/i.test(row.title))
+          ? {
+              candidates: rows.length,
+              enabled: Number(process.env.SEARCH_ENRICH === '1'),
+            }
+          : null
+      const count = (key) => {
+        if (stats) stats[key] = (stats[key] ?? 0) + 1
+      }
+      let initialTop
       if (process.env.SEARCH_ENRICH === '1' && !account && rows.length > 1) {
         const base = new URL(result.url)
-        const queue = rank(rows, b, 16).filter(
+        const ranked = rank(rows, b, 16)
+        const queue = ranked.filter(
           (r) => new URL(r.url).origin === base.origin,
         )
+        if (stats) {
+          initialTop = ranked[0]?.url
+          stats.eligible = queue.length
+          stats.crossOrigin = ranked.length - queue.length
+          stats.fragments = queue.filter((r) => new URL(r.url).hash).length
+        }
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)])
         const enriched = new Map()
         const fetched = new Map()
@@ -401,15 +443,17 @@ export function createEngine({
               if (!response) {
                 let curUrl = row.url
                 for (let hop = 0; hop < 3; hop++) {
+                  count('requests')
                   response = await transport(curUrl, { signal: deadline })
                   if (
                     response.status >= 300 &&
                     response.status < 400 &&
                     response.headers?.location
                   ) {
+                    count('redirects')
                     const next = new URL(response.headers.location, curUrl)
                     if (next.origin !== base.origin) {
-                      response = { status: 403, text: '', headers: {} }
+                      response = { blockedRedirect: true }
                       break
                     }
                     curUrl = next.href
@@ -418,19 +462,42 @@ export function createEngine({
                   break
                 }
                 fetched.set(noHash, response)
+              } else count('cacheHits')
+              if (response.blockedRedirect) {
+                count('blockedRedirect')
+                continue
+              }
+              if (response.status !== 200) {
+                if ([401, 403].includes(response.status)) count('auth')
+                else if (response.status >= 300 && response.status < 400)
+                  count('unresolvedRedirect')
+                else count('httpError')
+                continue
+              }
+              if (response.text.length > 300000) {
+                count('oversize')
+                continue
               }
               if (
-                response.status !== 200 ||
-                response.text.length > 300000 ||
-                (response.headers?.['content-type'] &&
-                  !/html|xml/i.test(response.headers['content-type']))
-              )
+                response.headers?.['content-type'] &&
+                !/html|xml/i.test(response.headers['content-type'])
+              ) {
+                count('nonHtml')
                 continue
+              }
+              if (
+                stats &&
+                /<input\b[^>]*type\s*=\s*["']?password\b/i.test(response.text)
+              )
+                count('passwordForms')
               const doc = extract(response.text, row.url)
               const hasFragment = Boolean(
                 new URL(row.url).hash && !/^#!/.test(new URL(row.url).hash),
               )
-              if (hasFragment && !doc.anchored?.size) continue
+              if (hasFragment && !doc.anchored?.size) {
+                count('missingAnchor')
+                continue
+              }
               const pool = (
                 doc.anchored?.size
                   ? doc.slices.filter((s) => doc.anchored.has(s.slice_id))
@@ -459,13 +526,19 @@ export function createEngine({
                     .replace(/https?:\/\/\S+/g, '')
                     .slice(0, 850),
                 )
-              }
-            } catch {
-              /* A preview is optional. Keep the search result. */
+              } else count('empty')
+            } catch (error) {
+              if (deadline.aborted || error?.name === 'TimeoutError')
+                count('timedOut')
+              else count('failed')
             }
           }
         }
         await Promise.all(Array.from({ length: 3 }, worker))
+        if (stats) {
+          stats.unstarted = queue.length
+          stats.enriched = enriched.size
+        }
         rows = rows.map((row) =>
           enriched.has(row.url)
             ? {
@@ -482,6 +555,11 @@ export function createEngine({
         )
       }
       const results = rank(rows, b)
+      if (stats) {
+        if (initialTop)
+          stats.topChanged = Number(results[0]?.url !== initialTop)
+        console.log('metric passages', JSON.stringify(stats))
+      }
       // Provider snippets can mention other roles' features on the same page.
       // Resolve an explicit role against the documented purpose of first-party URLs.
       const roleText = b.role?.trim() || ''

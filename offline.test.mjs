@@ -651,12 +651,20 @@ test('B9-2 and B9-5 excerpts include omitted high-signal primary facts without d
   assert.match(wFin, /does not bill for subrequests/i)
   assert.match(wFin, /static assets are free and unlimited/i)
   assert.match(wFin, /Workers Caching/i)
+  assert.match(
+    wFin.slice(0, 260),
+    /\$5.*Plan \| Requests.*\$0\.30 per additional million/s,
+  )
   const wEng = await openTop(
     'https://developers.cloudflare.com/workers/platform/limits/',
     'Cloudflare Workers',
   )
   assert.match(wEng, /waitUntil\(\)/)
   assert.match(wEng, /upload time/i)
+  assert.match(
+    wEng.slice(0, 150),
+    /Workers Paid.*128 MB.*per HTTP request.*5 min.*30 seconds/s,
+  )
   assert.equal((wEng.match(/^Subrequests \|/gm) || []).length, 1)
   const wSec = await openTop(
     'https://developers.cloudflare.com/workers/reference/security-model/',
@@ -665,24 +673,75 @@ test('B9-2 and B9-5 excerpts include omitted high-signal primary facts without d
   assert.match(wSec, /mount namespace/i)
   assert.match(wSec, /UNIX domain sockets/i)
   assert.match(wSec, /cannot enumerate known Workers/i)
+  assert.match(
+    wSec.slice(0, 170),
+    /tenants are isolated.*V8 isolates.*under 24 hours/s,
+  )
   const lFin = await openTop(
     'https://aws.amazon.com/lambda/pricing/',
     'AWS Lambda',
   )
   assert.match(lFin, /first 256 KB/i)
   assert.match(lFin, /15% for CPU/i)
+  assert.match(
+    lFin.slice(0, 240),
+    /Event Functions.*one million requests.*1 million requests per month/s,
+  )
   const lEng = await openTop(
     'https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html',
     'AWS Lambda',
   )
   assert.match(lEng, /Concurrent executions \| 1,000/)
   assert.match(lEng, /1,024 KB/)
+  assert.match(
+    lEng,
+    /^Resource \| Quota\nFunction memory allocation \| 128 MB to 10,240 MB/,
+  )
+  assert.equal(lEng.match(/equivalent of one vCPU/g)?.length, 1)
   const lSec = await openTop(
     'https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html',
     'AWS Lambda',
   )
   assert.match(lSec, /No AWS KMS permissions are required/i)
   assert.match(lSec, /kms:ListAliases/)
+  assert.match(
+    lSec.slice(0, 330),
+    /environment variables.*AWS managed key.*\(Optional\) Specify your customer managed key for encryption at rest/s,
+  )
+  for (const text of [wFin, wEng, wSec, lFin, lEng, lSec])
+    assert.ok(
+      text.length < 950,
+      'Keep each first-open excerpt below 950 characters',
+    )
+})
+test('Workers security focuses on prose even when an SVG repeats isolation keywords', async () => {
+  const url =
+    'https://developers.cloudflare.com/workers/reference/security-model/'
+  const query = 'Cloudflare Workers paid plan'
+  const diagram =
+    '<svg><text>' +
+    'Isolates sandbox diagram label '.repeat(55) +
+    '</text></svg>'
+  const run = createEngine({
+    transport: async () => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      text:
+        '<main><h1>Architecture</h1>' +
+        diagram +
+        '<h2>Isolation</h2><p>V8 executes code inside isolates, which prevent memory access.</p>' +
+        '<p>Tenants are isolated from each other using V8 isolates.</p>' +
+        '<h2>V8 patches</h2><p>The Workers patch gap is now under 24 hours.</p></main>',
+    }),
+  })
+  const body = { url, contract: 'agent-search/1' }
+  const { outline } = await run('/inspect', { ...body, query })
+  const { content } = await run('/open', {
+    ...body,
+    slice_id: outline[0].slice_id,
+  })
+  assert.match(content, /using V8 isolates.*under 24 hours/s)
+  assert.doesNotMatch(content, /diagram label/)
 })
 test('H-MH-07 namesake includes astrophysicist context and Spitzer includes structured NASA launch rows', async () => {
   const { readFile } = await import('node:fs/promises')
@@ -701,6 +760,25 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
   })
   assert.match(cOpen.content, /Subrahmanyan Chandrasekhar/)
   assert.match(cOpen.content, /astrophysicists/i)
+  assert.match(cOpen.content.slice(0, 250), /Chandrasekhar.*October 19, 1910/s)
+  const birth = {
+    contract: 'agent-search/1',
+    query:
+      'birth year of the astrophysicist the Chandra X-ray Observatory was named for',
+  }
+  const { results } = await run('/find', birth)
+  const url = results[0].url
+  assert.equal(new URL(url).hostname, 'www.nobelprize.org')
+  const { outline } = await run('/inspect', { ...birth, url })
+  const biography = await run('/open', {
+    ...birth,
+    url,
+    slice_id: outline[0].slice_id,
+  })
+  assert.match(
+    biography.content,
+    /Subrahmanyan Chandrasekhar.*Born: 19 October 1910/s,
+  )
   const sUrl = 'https://science.nasa.gov/mission/spitzer/'
   const sInsp = await run('/inspect', {
     contract: 'agent-search/1',
@@ -714,6 +792,7 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
   })
   assert.match(sOpen.content, /NASA\/JPL-Caltech/)
   assert.match(sOpen.content, /Launch Date and Time \| Aug\. 25, 2003/)
+  assert.doesNotMatch(sOpen.content, /inserted the second stage/)
 })
 test('reference/legal inline links are omitted and focused standards/opinions stay compact', async () => {
   const wiki = extract(
@@ -727,7 +806,8 @@ test('reference/legal inline links are omitted and focused standards/opinions st
   const gInsp = await run('/inspect', {
     contract: 'agent-search/1',
     url: 'https://www.law.cornell.edu/supremecourt/text/372/335',
-    query: 'Gideon Wainwright majority opinion indigent fair trial counsel supplied',
+    query:
+      'Gideon Wainwright majority opinion indigent fair trial counsel supplied',
   })
   assert.equal(gInsp.outline.length, 1)
   const gOpen = await run('/open', {
@@ -747,11 +827,33 @@ test('reference/legal inline links are omitted and focused standards/opinions st
     url: 'https://peps.python.org/pep-0585/',
     slice_id: pInsp.outline[0].slice_id,
   })
-  assert.ok(pOpen.content.length < 900)
+  assert.ok(pOpen.content.length < 625)
+  assert.match(
+    pOpen.content,
+    /requires Python 3\.9.*3\.7.*from __future__ import annotations.*__class_getitem__/s,
+  )
+  const brown = {
+    contract: 'agent-search/1',
+    url: 'https://www.law.cornell.edu/supremecourt/text/347/483/USSC_PRO_347_483_1-2',
+    query:
+      'Brown Board Education majority opinion racially segregated public facilities',
+  }
+  const bInsp = await run('/inspect', brown)
+  assert.equal(bInsp.outline.length, 1)
+  const bOpen = await run('/open', {
+    ...brown,
+    slice_id: bInsp.outline[0].slice_id,
+  })
+  assert.match(
+    bOpen.content,
+    /Separate educational facilities are inherently unequal\./,
+  )
+  assert.ok(bOpen.content.length < 250)
   const rInsp = await run('/inspect', {
     contract: 'agent-search/1',
     url: 'https://www.rfc-editor.org/rfc/rfc9113.html',
-    query: 'RFC 9113 SETTINGS_MAX_FRAME_SIZE initial value maximum octets connection error',
+    query:
+      'RFC 9113 SETTINGS_MAX_FRAME_SIZE initial value maximum octets connection error',
   })
   assert.equal(rInsp.outline.length, 1)
   const rOpen = await run('/open', {
@@ -760,6 +862,122 @@ test('reference/legal inline links are omitted and focused standards/opinions st
     slice_id: rInsp.outline[0].slice_id,
   })
   assert.match(rOpen.content, /^SETTINGS_MAX_FRAME_SIZE/)
+})
+test('numbered passage metrics are opt-in, aggregate only and leave ranking unchanged', async (t) => {
+  const log = t.mock.method(console, 'log', () => {})
+  const original = {
+    SEARCH_ENRICH: process.env.SEARCH_ENRICH,
+    SEARCH_METRICS: process.env.SEARCH_METRICS,
+  }
+  t.after(() => {
+    for (const [name, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  })
+  const origin = 'https://passages.invalid'
+  const links = [
+    '/good',
+    '/auth',
+    '/redirect',
+    '/timeout',
+    '/guide#absent',
+    '/binary',
+    '/login',
+    '/oversize',
+    '/error',
+    'https://elsewhere.invalid/page',
+  ]
+  const html = (text) => ({
+    status: 200,
+    headers: { 'content-type': 'text/html' },
+    text,
+  })
+  const run = createEngine({
+    transport: async (url) => {
+      const parsed = new URL(url)
+      if (parsed.origin !== origin)
+        throw Error('unexpected cross-origin request')
+      switch (parsed.pathname) {
+        case '/search':
+          return html(
+            '<main>' +
+              links
+                .map(
+                  (href, i) =>
+                    '<p><a href="' + href + '">Passage ' + (i + 1) + '</a></p>',
+                )
+                .join('') +
+              '</main>',
+          )
+        case '/good':
+          return html(
+            '<main><p>Mobile kitchens serve disaster relief teams.</p></main>',
+          )
+        case '/auth':
+          return { status: 401, headers: {}, text: '' }
+        case '/redirect':
+          return { status: 302, headers: { location: links.at(-1) }, text: '' }
+        case '/timeout':
+          throw new DOMException('private failure detail', 'TimeoutError')
+        case '/guide':
+          return html('<main><p>Different passage.</p></main>')
+        case '/binary':
+          return {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+            text: 'image',
+          }
+        case '/login':
+          return html('<form><input type="password"></form>')
+        case '/oversize':
+          return html('a'.repeat(300001))
+        default:
+          throw Error('private failure detail')
+      }
+    },
+  })
+  const body = {
+    contract: 'agent-search/1',
+    source: { search_url: origin + '/search' },
+    query: 'what is a mobile kitchen',
+    role: 'disaster relief coordinator',
+  }
+  process.env.SEARCH_ENRICH = '1'
+  process.env.SEARCH_METRICS = '0'
+  const baseline = await run('/find', body)
+  assert.equal(log.mock.calls.length, 0)
+  process.env.SEARCH_METRICS = '1'
+  assert.deepEqual(await run('/find', body), baseline)
+  assert.equal(log.mock.calls.length, 1)
+  const [label, data] = log.mock.calls[0].arguments
+  assert.equal(label, 'metric passages')
+  const metrics = JSON.parse(data)
+  assert.equal(metrics.candidates, 10)
+  assert.equal(metrics.requests, 9)
+  for (const key of [
+    'crossOrigin',
+    'fragments',
+    'auth',
+    'redirects',
+    'blockedRedirect',
+    'missingAnchor',
+    'nonHtml',
+    'passwordForms',
+    'oversize',
+    'timedOut',
+    'failed',
+    'enriched',
+  ])
+    assert.equal(metrics[key], 1, key)
+  assert.ok(Object.values(metrics).every(Number.isInteger))
+  assert.doesNotMatch(data, /invalid|kitchen|disaster|private|passages/i)
+  process.env.SEARCH_ENRICH = '0'
+  await run('/find', body)
+  assert.deepEqual(JSON.parse(log.mock.calls[1].arguments[1]), {
+    candidates: 10,
+    enabled: 0,
+  })
 })
 test('B9-1 query-matching mobile kitchen passages beat unrelated festival and kitchen decoys', async () => {
   const { rank } = await import('./extract.mjs')

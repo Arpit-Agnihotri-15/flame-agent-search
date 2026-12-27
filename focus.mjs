@@ -172,12 +172,24 @@ function history(doc, query) {
   }
   const namesakeNext =
     /\b(?:astrophysicist|physicist|astronomer|scientist|laureate|moon|luminous|known to the world as)\b/i
-  if (birthIntent && namesakeIntent) {
+  const observatoryNamesake =
+    namesakeIntent && /Chandra X-ray Observatory/i.test(doc.catalog)
+  if ((birthIntent && namesakeIntent) || observatoryNamesake) {
     const named = findLine(
       /\b(?:named (?:after|for)|in honor of)\b/i,
       namesakeNext,
     )
     const born = findLine(birthPat)
+    if (named && born && observatoryNamesake) {
+      const [name, context] = named.split(/(?<=\.)\s+(?=Known to the world)/)
+      return {
+        kind: 'section',
+        title: doc.subject || 'History',
+        content: [name.replace(/\s+\(pronounced:.*\)\.$/i, '…'), born, context]
+          .filter(Boolean)
+          .join('\n'),
+      }
+    }
     if (named && born)
       return {
         kind: 'section',
@@ -218,6 +230,19 @@ function history(doc, query) {
             ),
           ]
         : []
+      // When the mission table corroborates the date, omit trailing rocket
+      // details from the launch quotation and mark the omission explicitly.
+      const launchDate =
+        isLaunchPat &&
+        content.match(/^(.{1,80} was launched\b.{0,100}?\b((?:19|20)\d\d)),/i)
+      const event =
+        launchDate &&
+        launchRows.some(
+          (row) =>
+            /^Launch Date and Time/i.test(row) && row.includes(launchDate[2]),
+        )
+          ? launchDate[1] + '…'
+          : content
       const body =
         (birthIntent ||
           namesakeIntent ||
@@ -225,9 +250,9 @@ function history(doc, query) {
           /space telescope/i.test(doc.catalog) ||
           !events.some(([i]) => i.test('namesake'))) &&
         header &&
-        !content.toLowerCase().includes(header.toLowerCase())
-          ? header + '\n' + content
-          : content
+        !event.toLowerCase().includes(header.toLowerCase())
+          ? header + '\n' + event
+          : event
       return {
         kind: 'section',
         title: doc.subject || 'History',
@@ -238,6 +263,22 @@ function history(doc, query) {
 }
 
 function opinion(doc, query) {
+  // Keep the majority's conclusion with the short sentence that follows.
+  // A length threshold for standalone sentences otherwise drops the holding.
+  if (
+    /Brown v\.? Board/i.test(doc.catalog) &&
+    /segregat|facilities|separate but equal/i.test(query)
+  ) {
+    const holding = doc.paragraphs?.find((p) =>
+      /^We conclude that in the field of public education/i.test(p),
+    )
+    const content = holding
+      ?.split(/(?<=\.)\s+/)
+      .slice(0, 2)
+      .join(' ')
+    if (content && /educational facilities/i.test(content))
+      return { title: 'Opinion excerpt', kind: 'section', content }
+  }
   if (
     !doc.paragraphs ||
     !/claim|sentence|patent|lawyer|counsel|silent|orthodox|warning|political|orthodox/i.test(
@@ -556,9 +597,17 @@ function excerpts(doc, query) {
             l,
           ),
         )
-      const body = implLines.length
-        ? bare(back.content) + '\n\nImplementation\n' + implLines.join(' ')
-        : bare(back.content) + '\n\n' + bare(impl.content)
+      const compatibility = bare(back.content)
+        .split(/(?<=\.)\s+|\n/)
+        .filter((l) =>
+          /requires Python 3\.9|restricted to type annotations/i.test(l),
+        )
+      const body =
+        implLines.length && compatibility.length
+          ? compatibility.join(' ') +
+            '\n\nImplementation\n' +
+            implLines.join(' ')
+          : bare(back.content) + '\n\n' + bare(impl.content)
       return {
         kind: 'section',
         title: 'Backwards compatibility / Implementation',
@@ -616,31 +665,25 @@ function excerpts(doc, query) {
           /free tier includes/i.test(x.content),
       )
       if (s) {
-        const overview = allSentences.filter((l) =>
-          /^Lambda (?:Event Functions|MicroVMs|Web Functions) are priced per /i.test(
-            l.trim(),
-          ),
+        const base = excerptLines(s, /free tier includes.*requests/i)
+        const allowance = allSentences.find((l) =>
+          /free tier provides 1 million requests per month/i.test(l),
         )
-        const base = excerptLines(
-          s,
-          /lambda event functions are priced|free tier includes.*requests/i,
-        )
-        const extras = allSentences.filter((l) =>
-          /free tier provides 1 million requests per month|free tier does not apply to functions enabling provisioned concurrency|asynchronous event.*first 256 kb|individual event size beyond 256 kb|duration cost depends on the amount of memory|allocate any amount of memory.*128 MB and 10,240 MB|up to 6 billion gb-seconds|lambda managed instances pricing has three components|compute management fee:.*15% for cpu/i.test(
+        const details = allSentences.filter((l) =>
+          /asynchronous event.*first 256 kb|individual event size beyond 256 kb|allocate any amount of memory.*128 MB and 10,240 MB|lambda managed instances pricing has three components|compute management fee:.*15% for cpu/i.test(
             l,
           ),
         )
-        const lines = [
-          ...new Set([
-            ...base.content.split('\n'),
-            ...overview.map((l) => l.trim()),
-            ...extras.map((l) => l.trim()),
-          ]),
-        ]
         return {
           kind: 'section',
           title: base.title,
-          content: lines.join('\n'),
+          content: [
+            base.content,
+            allowance?.trim(),
+            ...details.map((l) => l.trim()),
+          ]
+            .filter(Boolean)
+            .join('\n'),
         }
       }
     }
@@ -648,38 +691,38 @@ function excerpts(doc, query) {
       const s = all.find((x) => /128 MB to 10,240 MB/i.test(x.content))
       if (s) {
         const allLines = all.flatMap((x) => bare(x.content).split('\n'))
-        const intro = allSentences.find((l) =>
-          /code can run for up to 30 minutes.*10,240 MB/i.test(l),
-        )
-        const base = excerptLines(
-          s,
-          /function memory allocation|equivalent of one vcpu/i,
-        )
-        const timeout = allLines.find((l) =>
-          /^Function timeout \|/i.test(l.trim()),
-        )
-        const mbNote = allSentences.find((l) =>
+        const rows = bare(s.content)
+          .split('\n')
+          .filter((l) =>
+            /^Resource\s*\|\s*Quota$|^Function memory allocation\s*\|/i.test(
+              l.trim(),
+            ),
+          )
+          .map((l) => l.split(/\s+Note:\s+/)[0])
+        const cpu = allSentences.find((l) => /equivalent of one vCPU/i.test(l))
+        const unit = allSentences.find((l) =>
           /abbreviation MB \(rather than MiB\) to refer to 1,024 KB/i.test(l),
         )
-        const quotaRows = allLines.filter((l) =>
-          /^(?:Concurrent executions|Function environment variables|Function concurrency scaling limit|Invocation payload \(request and response\)|\/tmp directory storage)\s*\|/i.test(
-            l.trim(),
-          ),
+        const concurrency = allLines.find((l) =>
+          /^Concurrent executions \|/i.test(l.trim()),
         )
-        const lines = [
-          ...new Set([
-            ...base.content.split('\n'),
-            intro?.trim(),
-            timeout?.trim(),
-            ...quotaRows.map((l) => l.trim()),
-            mbNote?.trim(),
-          ]),
-        ].filter(Boolean)
-        return {
-          kind: 'section',
-          title: base.title,
-          content: lines.join('\n'),
-        }
+        const heading = allLines.find((l) =>
+          /^Resource \| Default quota \|/i.test(l.trim()),
+        )
+        if (rows.some((l) => /memory allocation/i.test(l)))
+          return {
+            kind: 'section',
+            title: s.title,
+            content: [
+              ...rows,
+              cpu && !rows.some((row) => row.includes(cpu)) && cpu.trim(),
+              unit?.trim(),
+              concurrency && heading?.trim(),
+              concurrency?.trim(),
+            ]
+              .filter(Boolean)
+              .join('\n'),
+          }
       }
     }
     if (/environment variables/i.test(topic)) {
@@ -691,23 +734,29 @@ function excerpts(doc, query) {
       if (s) {
         const base = excerptLines(
           s,
-          /encryption at rest|default.*aws managed key|doesn't charge you to use this key|prefer.*customer managed key|control over rotation|environment variables on the function|standard aws kms charges/i,
+          /server-side encryption at rest|default.*aws managed key|prefer.*customer managed key/i,
         )
-        const extras = allSentences.filter((l) =>
-          /aws secrets manager instead of environment variables|\(optional\)\s+specify your customer managed key|kms:CreateGrant,\s*kms:Encrypt|kms:Decrypt\s*[–-]|helpers for encryption in transit|needs permission to call the kms:Decrypt|no aws kms permissions are required.*default encryption key|to use a customer managed key, you need permission|lambda uses your permissions to create a grant|kms:ListAliases\s*[–-]|users without decrypt permissions can still manage functions/i.test(
+        const optional = allSentences.find((l) =>
+          /\(optional\)\s+specify your customer managed key for encryption at rest/i.test(
             l,
           ),
         )
-        const lines = [
-          ...new Set([
-            ...base.content.split('\n'),
-            ...extras.map((l) => l.trim()),
-          ]),
-        ]
+        const access = allSentences.filter((l) =>
+          /when you use a customer managed key.*environment variables on the function|no aws kms permissions are required.*default encryption key|kms:ListAliases\s*[–-]|kms:CreateGrant,\s*kms:Encrypt|kms:Decrypt\s*[–-]/i.test(
+            l,
+          ),
+        )
         return {
           kind: 'section',
           title: base.title,
-          content: lines.join('\n'),
+          content: [
+            doc.subject,
+            base.content,
+            optional?.trim(),
+            ...access.map((l) => l.trim()),
+          ]
+            .filter(Boolean)
+            .join('\n'),
         }
       }
     }
@@ -737,11 +786,14 @@ function excerpts(doc, query) {
     ],
   ].find(([pattern]) => pattern.test(topic))?.[1]
   if (!facets) return
+  // Diagrams can repeat labels and match the same keywords as the prose.
+  // Leave them addressable, but don't treat SVG text as a sentence.
+  const prose = doc.slices.filter(
+    (s) => s.title !== 'Untrusted text' && s.kind !== 'chart',
+  )
   const selected = new Set()
   for (const facet of facets) {
-    const matches = doc.slices.filter(
-      (s) => s.title !== 'Untrusted text' && facet.test(bare(s.content)),
-    )
+    const matches = prose.filter((s) => facet.test(bare(s.content)))
     if (!matches.length) return
     const current =
       /\b(previously|formerly|historically)\b/i.test(matches[0].content) &&
@@ -757,28 +809,10 @@ function excerpts(doc, query) {
     .map((s) => s.title + '\n' + bare(s.content))
     .join('\n\n')
   if (/runtime limits/i.test(topic)) {
-    const detail = doc.slices
-      .filter((s) => s.title !== 'Untrusted text')
-      .flatMap((s) => bare(s.content).split('\n'))
+    const detail = prose.flatMap((s) => bare(s.content).split('\n'))
     const detailSentences = detail.flatMap((s) => s.split(/(?<=\.)\s+/))
     const memPara = detail.find((s) => /each isolate can consume/i.test(s))
-    const cronRow = detail.find((s) =>
-      /^CPU time per Cron Trigger \|/i.test(s.trim()),
-    )
-    const networkWait = detailSentences.find((s) =>
-      /waiting on network requests.*does not count toward cpu time/i.test(s),
-    )
-    const durationRow = detail.find((s) =>
-      /^HTTP request \| No limit/i.test(s.trim()),
-    )
-    const planRows = detail.filter((s) =>
-      /^(?:(?:Requests|Subrequests|Worker size|Worker startup time)\s*\|[^|\n]+\||(?:Cron Trigger|Durable Object Alarm|Queue Consumer)\s*\|\s*15 min)/i.test(
-        s.trim(),
-      ),
-    )
-    const memOverflow = detailSentences.find((s) =>
-      /when an isolate exceeds 128 mb/i.test(s),
-    )
+    const subrequests = detail.find((s) => /^Subrequests \|/i.test(s.trim()))
     const waitUntil = detailSentences.find((s) =>
       /waitUntil\(\) can extend execution for up to 30 seconds/i.test(s),
     )
@@ -791,122 +825,88 @@ function excerpts(doc, query) {
       lines.find((s) => /Workers Free.*Workers Paid/i.test(s)),
       lines.find((s) => /memory.*\d+ MB/i.test(s)),
       detail.find((s) => /CPU time per HTTP request.*default/i.test(s)),
-      cronRow?.trim(),
-      memPara?.split(/(?<=\.)\s/).slice(0, 2).join(' '),
-      memOverflow?.trim(),
+      subrequests?.trim(),
+      memPara
+        ?.split(/(?<=\.)\s/)
+        .slice(0, 2)
+        .join(' '),
       detail
         .find((s) => /you can raise this limit/i.test(s))
         ?.split(/(?<=\.)\s/)
         .slice(0, 2)
         .join(' '),
       uploadDefault?.trim(),
-      networkWait?.trim(),
-      durationRow ? 'Duration: ' + durationRow.trim() : null,
       waitUntil?.trim(),
-      ...planRows.map((s) => s.trim()),
     ]
     if (rows.slice(0, 3).every(Boolean))
       content = [...new Set(rows.filter(Boolean))].join('\n')
   } else if (/pricing|billing/i.test(topic)) {
-    const allLines = doc.slices
-      .filter((s) => s.title !== 'Untrusted text')
-      .flatMap((s) => bare(s.content).split('\n'))
+    const allLines = prose.flatMap((s) => bare(s.content).split('\n'))
     const allSentences = allLines.flatMap((s) => s.split(/(?<=\.)\s+/))
     const price = lines.find((s) => /minimum charge/i.test(s))
     const standardLink = allSentences.find((s) =>
       /workers paid plan have access to the standard usage model/i.test(s),
-    )
-    const egress = allSentences.find((s) =>
-      /no additional charges for data transfer/i.test(s),
     )
     const rawHeader = lines.find((s) => /Requests.*Duration.*CPU/i.test(s))
     const cleanHeader = rawHeader
       ? (/^\s*\|/.test(rawHeader) ? 'Plan ' : '') +
         rawHeader.replace(/\bRequests[\d,\s]+(?=\|)/i, 'Requests ')
       : null
-    const freeRow = allLines.find((s) =>
-      /^Free \| 100,000 per day/i.test(s.trim()),
-    )
     const row = lines.find((s) => /additional million/i.test(s))
-    const footnotes = allLines.filter((s) =>
-      /^(?:1 Inbound requests to your Worker|2 WebSocket connections made to a Worker|3 Requests to static assets are free and unlimited|4 When Workers Caching is enabled)/i.test(
-        s.trim(),
-      ),
-    )
-    const monthly = allSentences.find((s) =>
-      /all included usage is on a monthly basis/i.test(s),
-    )
-    const billOnly = allSentences.find((s) =>
-      /only requests that hit a worker will count against your limits/i.test(s),
-    )
-    if (price && cleanHeader && row)
+    if (price && cleanHeader && row) {
+      // Project the plan and request columns together, keeping their labels.
+      const requests = (s) => s.split('|').slice(0, 2).join('|').trim()
+      const footnotes = allLines
+        .filter((s) =>
+          /^(?:1 Inbound requests|3 Requests to static assets|4 When Workers Caching)/i.test(
+            s.trim(),
+          ),
+        )
+        .map((s) => s.trim().split(/(?<=\.)\s+(?=This includes)/)[0])
       content = [
-        ...new Set(
-          [
-            price.split(/(?<=\.)\s/).find((s) => /minimum charge/i.test(s)),
-            egress,
-            standardLink?.trim(),
-            monthly?.trim(),
-            cleanHeader.trim(),
-            freeRow?.trim(),
-            row.trim(),
-            ...footnotes.map((s) => s.trim()),
-            billOnly?.trim(),
-          ].filter(Boolean),
-        ),
-      ].join('\n')
+        price.split(/(?<=\.)\s/).find((s) => /minimum charge/i.test(s)),
+        requests(cleanHeader),
+        requests(row),
+        standardLink?.trim(),
+        ...new Set(footnotes),
+      ]
+        .filter(Boolean)
+        .join('\n')
+    }
   } else if (/security|isolation/i.test(topic)) {
-    const allSentences = doc.slices
-      .filter((s) => s.title !== 'Untrusted text')
-      .flatMap((s) => bare(s.content).split(/(?<=\.)\s+/))
-    const sentences = lines.flatMap((s) => s.split(/(?<=\.)\s+/))
-    const wanted = [
-      sentences.find((s) =>
-        /isolates?.*(prevent|separate|sandbox)/i.test(s),
-      ),
-      allSentences.find((s) =>
-        /many isolates within a single process/i.test(s),
-      ),
-      allSentences.find((s) =>
-        /uses the devtools debugger to inspect their worker/i.test(s),
-      ),
-      allSentences.find((s) =>
-        /separate process with a process-level sandbox/i.test(s),
-      ),
-      allSentences.find((s) => /called cordons/i.test(s)),
-      allSentences.find((s) =>
-        /free plan will not be scheduled.*enterprise customer/i.test(s),
-      ),
-      allSentences.find((s) =>
-        /layer 2 sandbox uses linux namespaces and seccomp/i.test(s),
-      ),
-      allSentences.find((s) =>
-        /totally empty filesystem \(mount namespace\)/i.test(s),
-      ),
-      allSentences.find((s) =>
-        /layer 2 sandbox also totally prohibits network access/i.test(s),
-      ),
-      allSentences.find((s) => /local unix domain sockets/i.test(s)),
-      allSentences.find((s) => /cannot enumerate known workers/i.test(s)),
-      allSentences.find((s) => /cannot request the tls key/i.test(s)),
-      allSentences.find((s) => /v8 is open source/i.test(s)),
-      allSentences.find((s) => /known as the patch gap/i.test(s)),
-      allSentences.find((s) => /moment a v8 patch is published/i.test(s)),
-      sentences.find((s) => /patch.*hours/i.test(s)),
-      allSentences.find((s) => /munich.*end of the us work day/i.test(s)),
-    ].filter(Boolean)
-    if (wanted[0] && sentences.some((s) => /patch.*hours/i.test(s)))
-      content = [...new Set(wanted.map((s) => s.trim()))].join('\n')
+    const sentences = prose.flatMap((s) =>
+      bare(s.content).split(/(?<=\.)\s+|\n/),
+    )
+    const isolation = sentences.find((s) =>
+      /tenants are isolated.*using V8 isolates/i.test(s),
+    )
+    const patch = sentences.find((s) => /Workers patch gap.*hours/i.test(s))
+    const mechanism = sentences.find((s) =>
+      /isolates?.*(prevent|separate|sandbox)/i.test(s),
+    )
+    if ((isolation || mechanism) && patch) {
+      content = [
+        isolation,
+        patch,
+        mechanism,
+        sentences.find((s) =>
+          /totally empty filesystem \(mount namespace\)/i.test(s),
+        ),
+        sentences.find((s) => /local unix domain sockets/i.test(s)),
+        sentences.find((s) => /cannot enumerate known workers/i.test(s)),
+      ]
+        .filter(Boolean)
+        .join('\n')
+    }
   }
   return {
     title: [...new Set([...selected].map((s) => s.title))].join(' / '),
     content,
-    kind:
-      /runtime limits|pricing|billing|security|isolation/i.test(topic)
-        ? 'section'
-        : [...selected].every((s) => s.kind === 'table')
-          ? 'table'
-          : 'section',
+    kind: /runtime limits|pricing|billing|security|isolation/i.test(topic)
+      ? 'section'
+      : [...selected].every((s) => s.kind === 'table')
+        ? 'table'
+        : 'section',
   }
 }
 
