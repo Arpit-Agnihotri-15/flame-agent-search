@@ -714,6 +714,44 @@ test('B9-2 and B9-5 excerpts include omitted high-signal primary facts without d
       'Keep each first-open excerpt below 950 characters',
     )
 })
+test('launch review labels follow the source values and exclude unrelated examples', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
+  const index = pub
+    .filter((r) => /AWS Lambda/i.test(r.title))
+    .map((r) => ({
+      ...r,
+      html: r.html
+        .replace(
+          /free tier includes one million requests/gi,
+          'free tier includes 2 million requests',
+        )
+        .replaceAll('10,240 MB', '8,192 MB')
+        .replace(
+          /Specify your customer managed key for encryption at rest/gi,
+          'Review encryption settings',
+        ),
+    }))
+  const run = createEngine({ index, search: async () => [] })
+  const body = { contract: 'agent-search/1', query: 'AWS Lambda launch review' }
+  const evidence = []
+  for (const role of ['finance', 'engineering', 'security']) {
+    const { results } = await run('/find', { ...body, role })
+    const url = results[0].url
+    const { outline } = await run('/inspect', { ...body, url })
+    const { content } = await run('/open', {
+      ...body,
+      url,
+      slice_id: outline[0].slice_id,
+    })
+    evidence.push(content)
+  }
+  assert.match(evidence[0], /2,000,000 free requests/)
+  assert.doesNotMatch(evidence[0], /1 million requests|Managed Instances/i)
+  assert.match(evidence[1], /Maximum function memory allocation \| 8192 MB/)
+  assert.doesNotMatch(evidence[1], /10,240|10240|Concurrent executions/)
+  assert.doesNotMatch(evidence[2], /Optional customer-managed AWS KMS key/)
+})
 test('Workers security focuses on prose even when an SVG repeats isolation keywords', async () => {
   const url =
     'https://developers.cloudflare.com/workers/reference/security-model/'
@@ -759,6 +797,10 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
     slice_id: cInsp.outline[0].slice_id,
   })
   assert.match(cOpen.content, /Subrahmanyan Chandrasekhar/)
+  assert.match(
+    cOpen.content,
+    /^Chandra X-ray Observatory \| Named after astrophysicist Subrahmanyan Chandrasekhar/,
+  )
   assert.match(cOpen.content, /astrophysicists/i)
   assert.match(cOpen.content.slice(0, 250), /Chandrasekhar.*October 19, 1910/s)
   const birth = {
@@ -779,6 +821,8 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
     biography.content,
     /Subrahmanyan Chandrasekhar.*Born: 19 October 1910/s,
   )
+  assert.match(biography.content, /Birth year: 1910/)
+  assert.doesNotMatch(biography.content, /1983|1995/)
   const sUrl = 'https://science.nasa.gov/mission/spitzer/'
   const sInsp = await run('/inspect', {
     contract: 'agent-search/1',
@@ -792,7 +836,47 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
   })
   assert.match(sOpen.content, /NASA\/JPL-Caltech/)
   assert.match(sOpen.content, /Launch Date and Time \| Aug\. 25, 2003/)
+  assert.match(
+    sOpen.content,
+    /^Spitzer Space Telescope was launched on August 25, 2003\./,
+  )
   assert.doesNotMatch(sOpen.content, /inserted the second stage/)
+})
+test('full launch dates require agreement between narrative and mission table', async () => {
+  const url = 'https://science.nasa.gov/mission/example/'
+  const body = {
+    contract: 'agent-search/1',
+    query: 'Example Space Telescope launch year',
+    url,
+  }
+  for (const day of [12, 18]) {
+    const run = createEngine({
+      index: [
+        {
+          title: 'Example Space Telescope',
+          content: 'Launch year',
+          url,
+          html:
+            '<main><h1>Example Space Telescope</h1>' +
+            '<p>Example was launched at 07:13 UT Sep. 12, 2005, from the launch pad.</p>' +
+            '<table><tr><th>Field</th><th>Value</th></tr><tr><td>Launch Date and Time</td>' +
+            '<td>Sep. ' +
+            day +
+            ', 2005 / 07:13 UT</td></tr></table></main>',
+        },
+      ],
+    })
+    const { outline } = await run('/inspect', body)
+    const { content } = await run('/open', {
+      ...body,
+      slice_id: outline[0].slice_id,
+    })
+    assert.equal(
+      content.includes('was launched on September 12, 2005'),
+      day === 12,
+    )
+    assert.match(content, /Sep\. 12, 2005/)
+  }
 })
 test('reference/legal inline links are omitted and focused standards/opinions stay compact', async () => {
   const wiki = extract(
@@ -862,6 +946,101 @@ test('reference/legal inline links are omitted and focused standards/opinions st
     slice_id: rInsp.outline[0].slice_id,
   })
   assert.match(rOpen.content, /^SETTINGS_MAX_FRAME_SIZE/)
+})
+test('only public numbered sibling passages receive anonymous previews and redirects stay on that host', async (t) => {
+  const previous = process.env.SEARCH_ENRICH
+  process.env.SEARCH_ENRICH = '1'
+  t.after(() => {
+    if (previous === undefined) delete process.env.SEARCH_ENRICH
+    else process.env.SEARCH_ENRICH = previous
+  })
+  const search = 'https://directory.sites.hack.produck.dev'
+  const host = 'pages.sites.hack.produck.dev'
+  const pages = 'https://' + host
+  const links = [
+    pages + '/start?utm_source=directory',
+    pages + '/redirect',
+    pages + '/login',
+    pages + '/credential-redirect',
+    pages + '/other',
+    pages + '.invalid/fake',
+    'https://unrelated.invalid/doc',
+    'http://' + host + '/insecure',
+    pages + ':8443/port',
+    'https://127.0.0.1/doc',
+  ]
+  const previews = []
+  const run = createEngine({
+    transport: async (raw, options) => {
+      const url = new URL(raw)
+      if (url.pathname === '/search')
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          text: JSON.stringify(
+            links.map((url, i) => ({
+              url,
+              title: i === 4 ? 'News' : 'Passage ' + (i + 1),
+              snippet: i === 1 ? 'Disaster relief tents.' : 'Read more',
+            })),
+          ),
+        }
+      previews.push([
+        url.origin,
+        url.pathname,
+        url.search,
+        Object.keys(options),
+      ])
+      const target = {
+        '/start': '/article',
+        '/redirect': search + '/escape',
+        '/credential-redirect': 'https://guest' + '@' + host + '/escape',
+      }[url.pathname]
+      if (target)
+        return { status: 302, headers: { location: target }, text: '' }
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+        text:
+          url.pathname === '/article'
+            ? '<main>Mobile kitchens provide mass feeding for disaster relief.</main>'
+            : '<form><input type="password"></form><main>Mobile kitchens for disaster relief shelters, displaced families, and emergency feeding.</main>',
+      }
+    },
+  })
+  const body = {
+    contract: 'agent-search/1',
+    source: { search_url: search + '/search' },
+    role: 'disaster relief coordinator',
+    query: 'what is a mobile kitchen',
+  }
+  const { results } = await run('/find', body)
+  assert.deepEqual(previews.map((p) => p[1]).sort(), [
+    '/article',
+    '/credential-redirect',
+    '/login',
+    '/redirect',
+    '/start',
+  ])
+  for (const [origin, , query, options] of previews) {
+    assert.equal(origin, pages)
+    assert.equal(query, '')
+    assert.deepEqual(options, ['signal'])
+  }
+  assert.equal(results[0].url, pages + '/start')
+  assert.match(results[0].why, /mass feeding/)
+  assert.doesNotMatch(JSON.stringify(results), /displaced families/)
+  previews.length = 0
+  await run('/find', { ...body, role: null })
+  await run('/find', {
+    ...body,
+    source: { search_url: 'https://outside.invalid/search' },
+  })
+  await run('/find', {
+    ...body,
+    account: { login_url: search, cookie: 'session=test' },
+  })
+  assert.deepEqual(previews, [])
 })
 test('numbered passage metrics are opt-in, aggregate only and leave ranking unchanged', async (t) => {
   const log = t.mock.method(console, 'log', () => {})

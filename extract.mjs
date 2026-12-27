@@ -38,6 +38,13 @@ const words = (s) =>
   )
 const overlap = (a, b) =>
   [...a].filter((w) => b.has(w)).length / Math.max(1, a.size)
+// Use the same URL key for ranking and attaching fetched previews.
+export function resultUrl(raw) {
+  const u = new URL(raw)
+  for (const k of [...u.searchParams.keys()])
+    if (/^(utm_|fbclid|gclid)/i.test(k)) u.searchParams.delete(k)
+  return u
+}
 export function rank(items, { query, role, freshness, source }, limit = 10) {
   const q = words(query)
   const target = financialQuery(query) ? null : asOf(query)
@@ -88,7 +95,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
   const hashGroups = new Map()
   for (const row of items) {
     try {
-      const u = new URL(row.url)
+      const u = resultUrl(row.url)
       if (u.hash) {
         const base = u.origin + u.pathname + u.search
         if (!hashGroups.has(base)) hashGroups.set(base, new Set())
@@ -99,15 +106,13 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
   const seen = new Map()
   for (const row of items) {
     try {
-      const u = new URL(row.url)
+      const u = resultUrl(row.url)
       if (!/^https?:$/.test(u.protocol) || u.username || u.password) continue
       const keepHash =
         Boolean(source?.search_url && u.hash) ||
         /^#!?\//.test(u.hash) ||
         (hashGroups.get(u.origin + u.pathname + u.search)?.size || 0) > 1
       if (!keepHash) u.hash = ''
-      for (const k of [...u.searchParams.keys()])
-        if (/^(utm_|fbclid|gclid)/i.test(k)) u.searchParams.delete(k)
       const title = clean(row.title || u.pathname).slice(0, 260)
       const snippet = clean(
         row.content || row.snippet || row.description,

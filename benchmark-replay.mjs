@@ -46,19 +46,33 @@ async function replay(id, fixtures, check) {
 }
 const site = 'https://fixture.invalid'
 const source = { search_url: site + '/search' }
+// Synthetic sibling hosts, served entirely by the fixture transport.
+const directory = 'https://directory.sites.hack.produck.dev'
+const passages = 'https://passages.sites.hack.produck.dev'
 await replay(
   'B9-1',
   {
-    [site + '/search']: (u) =>
-      '<main><a href="/guide#' +
-      ({
-        'disaster relief coordinator': 'aid',
-        'planner of a large open-air festival': 'festival',
-        'local official setting up a community cooking course': 'class',
-      }[u.searchParams.get('role')] || 'missing') +
-      '">Passage 1</a></main>',
-    [site + '/guide']:
-      '<main><h1>Mobile kitchens</h1><article id="aid">Field kitchens feed displaced families.</article><article id="festival">Outdoor vendors feed festival crowds.</article><article id="class">Students practice cooking in supervised classes.</article></main>',
+    [directory + '/search']:
+      '<main>' +
+      ['decoy', 'class', 'festival', 'aid']
+        .map(
+          (fragment, i) =>
+            '<article><a href="' +
+            passages +
+            '/guide#' +
+            fragment +
+            '">Passage ' +
+            (i + 1) +
+            '</a>Read more</article>',
+        )
+        .join('') +
+      '</main>',
+    [passages + '/guide']:
+      '<main><h1>Field guide</h1>' +
+      '<article id="decoy">Disaster relief shelters and festival tents for community events.</article>' +
+      '<article id="aid">Mobile kitchens feed displaced families during disaster relief.</article>' +
+      '<article id="festival">Mobile kitchens help outdoor vendors feed festival crowds.</article>' +
+      '<article id="class">Students use mobile kitchens for supervised classes in community cooking courses.</article></main>',
   },
   async (call, read) => {
     for (const [role, word] of [
@@ -70,7 +84,11 @@ await replay(
       ],
     ]) {
       const query = 'what is a mobile kitchen'
-      const { results } = await call('/find', { query, role, source })
+      const { results } = await call('/find', {
+        query,
+        role,
+        source: { search_url: directory + '/search' },
+      })
       assert.ok(
         results[0].url.includes('#'),
         'Search stripped the passage citation',
@@ -149,9 +167,9 @@ const groups = [
     'AWS Lambda launch-review',
     /AWS Lambda/i,
     [
-      /Event Functions.*one million requests.*per month/is,
-      /10,240 MB/,
-      /customer managed key/i,
+      /Event Functions.*one million requests.*per month.*1,000,000 free requests/is,
+      /Function memory allocation.*10,240 MB.*Maximum function memory allocation \| 10240 MB/is,
+      /Environment variables.*Optional customer-managed AWS KMS key.*By default, Lambda uses an AWS managed key.*customer managed key for encryption at rest/is,
     ],
   ],
   [
@@ -222,12 +240,18 @@ await replay('A5-07', null, async (call, read) => {
 })
 await replay('H-MH-07', null, async (call, read) => {
   for (const [query, pattern] of [
-    ['Chandra X-ray Observatory NASA namesake origin name', /Chandrasekhar/i],
+    [
+      'Chandra X-ray Observatory NASA namesake origin name',
+      /named after astrophysicist Subrahmanyan Chandrasekhar/i,
+    ],
     [
       'birth year of the astrophysicist the Chandra X-ray Observatory was named for',
-      /1910/,
+      /Birth year: 1910/,
     ],
-    ['Spitzer Space Telescope NASA launch year', /2003/],
+    [
+      'Spitzer Space Telescope NASA launch year',
+      /Spitzer Space Telescope was launched on August 25, 2003/,
+    ],
   ]) {
     const { results } = await call('/find', { query })
     assert.match(await read(results[0].url, query), pattern)

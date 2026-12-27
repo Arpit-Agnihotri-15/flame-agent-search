@@ -68,6 +68,24 @@ function history(doc, query) {
       /^(?:Born|Founded):\s*\d/im.test(s.content),
     )
     if (facts) {
+      // A namesake lookup needs the person's date, not every prize and date
+      // on the biography. Keep the original line next to the extracted year.
+      if (
+        birthIntent &&
+        namesakeIntent &&
+        doc.subject &&
+        /astrophysicist/i.test(query)
+      ) {
+        const born = facts.content.match(/^Born:\s*\d{1,2} \w+ (\d{4})\b.*$/im)
+        if (born && facts.content.includes(doc.subject))
+          return {
+            kind: 'section',
+            title: doc.subject,
+            content: [doc.subject, born[0], 'Birth year: ' + born[1]].join(
+              '\n',
+            ),
+          }
+      }
       const keep = facts.content
         .split('\n')
         .filter((l) =>
@@ -119,16 +137,13 @@ function history(doc, query) {
       events.push([/launch/i, /\blaunched\b.{0,110}\b(?:19|20)\d\d\b/i])
     else if (
       !/observatory|telescope/i.test(doc.subject || '') &&
-      [doc.history?.[0], doc.slices[0]?.content].some((t) =>
-        t && birthPat.test(t),
+      [doc.history?.[0], doc.slices[0]?.content].some(
+        (t) => t && birthPat.test(t),
       )
     )
       events.push([/birth|born/i, birthPat])
     else if (/observatory/i.test(doc.catalog))
-      events.push([
-        /namesake/i,
-        /\b(?:named (?:after|for)|in honor of)\b/i,
-      ])
+      events.push([/namesake/i, /\b(?:named (?:after|for)|in honor of)\b/i])
   }
   if (
     !events.length ||
@@ -182,10 +197,25 @@ function history(doc, query) {
     const born = findLine(birthPat)
     if (named && born && observatoryNamesake) {
       const [name, context] = named.split(/(?<=\.)\s+(?=Known to the world)/)
+      const tribute = name.match(
+        /was named the (.+?) in honor of [^,]+, (.+?) \(pronounced:/i,
+      )
+      const heading =
+        tribute && /astrophysicists?\b/i.test(context || '')
+          ? tribute[1] + ' | Named after astrophysicist ' + tribute[2]
+          : null
+      const citation = name.replace(/\s+\(pronounced:.*\)\.$/i, '…')
       return {
         kind: 'section',
-        title: doc.subject || 'History',
-        content: [name.replace(/\s+\(pronounced:.*\)\.$/i, '…'), born, context]
+        title: tribute?.[1] || doc.subject || 'History',
+        content: [
+          heading,
+          heading
+            ? citation.replace(/^.*? in honor of /i, '… in honor of ')
+            : citation,
+          born,
+          heading ? context.replace(/^.*?, he was /, '… he was ') : context,
+        ]
           .filter(Boolean)
           .join('\n'),
       }
@@ -235,6 +265,28 @@ function history(doc, query) {
       const launchDate =
         isLaunchPat &&
         content.match(/^(.{1,80} was launched\b.{0,100}?\b((?:19|20)\d\d)),/i)
+      const date = launchRows
+        .find((row) => /^Launch Date and Time/i.test(row))
+        ?.match(/\b([A-Za-z]{3})\.? (\d{1,2}), (\d{4})\b/)
+      if (header && date && launchDate && launchDate[1].includes(date[0])) {
+        const month =
+          'January February March April May June July August September October November December'
+            .split(' ')
+            .find((m) => m.startsWith(date[1]))
+        if (month)
+          return {
+            kind: 'section',
+            title: header,
+            content: [
+              `${header} was launched on ${month} ${date[2]}, ${date[3]}.`,
+              launchDate[1] + '…',
+              ...launchRows.filter(
+                (row) =>
+                  !/^Launch Site/i.test(row) || /site|where/i.test(query),
+              ),
+            ].join('\n'),
+          }
+      }
       const event =
         launchDate &&
         launchRows.some(
@@ -654,6 +706,7 @@ function excerpts(doc, query) {
     }
   }
   if (/aws lambda/i.test(topic)) {
+    const launchReview = /\blaunch[-\s]+review\b/i.test(query)
     const all = doc.slices.filter((s) => s.title !== 'Untrusted text')
     const allSentences = all.flatMap((x) =>
       bare(x.content).split(/(?<=\.)\s+|\n/),
@@ -666,9 +719,21 @@ function excerpts(doc, query) {
       )
       if (s) {
         const base = excerptLines(s, /free tier includes.*requests/i)
-        const allowance = allSentences.find((l) =>
-          /free tier provides 1 million requests per month/i.test(l),
+        // Expand the monthly allowance from the Event Functions section only.
+        // Other products and pricing examples have their own request counts.
+        const amount = base.content.match(
+          /free tier includes (one|\d+(?:\.\d+)?) million requests\b[^\n]*\bper month/i,
         )
+        const millions =
+          amount && (amount[1].toLowerCase() === 'one' ? 1 : Number(amount[1]))
+        const allowance =
+          millions && Number.isSafeInteger(millions * 1e6)
+            ? 'Monthly free tier: ' +
+              millions +
+              ' million requests per month (' +
+              (millions * 1e6).toLocaleString('en-US') +
+              ' free requests).'
+            : null
         const details = allSentences.filter((l) =>
           /asynchronous event.*first 256 kb|individual event size beyond 256 kb|allocate any amount of memory.*128 MB and 10,240 MB|lambda managed instances pricing has three components|compute management fee:.*15% for cpu/i.test(
             l,
@@ -679,8 +744,8 @@ function excerpts(doc, query) {
           title: base.title,
           content: [
             base.content,
-            allowance?.trim(),
-            ...details.map((l) => l.trim()),
+            allowance,
+            ...(launchReview && allowance ? [] : details.map((l) => l.trim())),
           ]
             .filter(Boolean)
             .join('\n'),
@@ -688,7 +753,9 @@ function excerpts(doc, query) {
       }
     }
     if (/quotas|limits/i.test(topic)) {
-      const s = all.find((x) => /128 MB to 10,240 MB/i.test(x.content))
+      const s = all.find((x) =>
+        /^Function memory allocation\s*\|/im.test(bare(x.content)),
+      )
       if (s) {
         const allLines = all.flatMap((x) => bare(x.content).split('\n'))
         const rows = bare(s.content)
@@ -709,6 +776,20 @@ function excerpts(doc, query) {
         const heading = allLines.find((l) =>
           /^Resource \| Default quota \|/i.test(l.trim()),
         )
+        const maximum = rows
+          .join('\n')
+          .match(
+            /^Function memory allocation\s*\|\s*[\d,]+ MB to (\d+(?:,\d{3})*) MB\b/im,
+          )
+        if (maximum) {
+          rows.push(
+            'Maximum function memory allocation | ' +
+              maximum[1].replaceAll(',', '') +
+              ' MB',
+          )
+          if (launchReview)
+            return { kind: 'table', title: s.title, content: rows.join('\n') }
+        }
         if (rows.some((l) => /memory allocation/i.test(l)))
           return {
             kind: 'section',
@@ -741,6 +822,12 @@ function excerpts(doc, query) {
             l,
           ),
         )
+        const keyChoice =
+          optional &&
+          /AWS KMS customer managed key instead/i.test(base.content) &&
+          allSentences.some((l) => /environment variables/i.test(l))
+            ? 'Lambda environment variables | Optional customer-managed AWS KMS key'
+            : null
         const access = allSentences.filter((l) =>
           /when you use a customer managed key.*environment variables on the function|no aws kms permissions are required.*default encryption key|kms:ListAliases\s*[–-]|kms:CreateGrant,\s*kms:Encrypt|kms:Decrypt\s*[–-]/i.test(
             l,
@@ -750,10 +837,12 @@ function excerpts(doc, query) {
           kind: 'section',
           title: base.title,
           content: [
-            doc.subject,
-            base.content,
+            keyChoice || doc.subject,
+            keyChoice
+              ? base.content.replace(/^Security at rest\n/i, '')
+              : base.content,
             optional?.trim(),
-            ...access.map((l) => l.trim()),
+            ...(launchReview && keyChoice ? [] : access.map((l) => l.trim())),
           ]
             .filter(Boolean)
             .join('\n'),

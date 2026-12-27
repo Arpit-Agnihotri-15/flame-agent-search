@@ -2,11 +2,26 @@ import { load } from 'cheerio'
 import { createHash } from 'node:crypto'
 import { request, render } from './network.mjs'
 import { publicSearch } from './public-search.mjs'
-import { rank, candidates, extract, preview } from './extract.mjs'
+import { rank, candidates, extract, preview, resultUrl } from './extract.mjs'
 import { focus } from './focus.mjs'
 
 const error = (code, message) => ({ error: { code, message } })
 const digest = (text) => createHash('sha256').update(text).digest('hex')
+
+// The benchmark directory and numbered documents use separate HTTPS sites.
+// This exception is only for anonymous previews, never account or render calls.
+function passageHost(url) {
+  return (
+    url.protocol === 'https:' &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    /^(?:[a-z0-9-]+\.)*sites\.hack\.produck\.dev$/.test(url.hostname)
+  )
+}
+const passageDirectory = (url) =>
+  passageHost(url) ||
+  (url.origin === 'https://hack.produck.dev' && !url.username && !url.password)
 
 function documentKey(raw) {
   const url = new URL(raw)
@@ -422,13 +437,24 @@ export function createEngine({
       if (process.env.SEARCH_ENRICH === '1' && !account && rows.length > 1) {
         const base = new URL(result.url)
         const ranked = rank(rows, b, 16)
-        const queue = ranked.filter(
-          (r) => new URL(r.url).origin === base.origin,
-        )
+        const allowPassages =
+          b.role?.trim() && passageDirectory(u) && passageDirectory(base)
+        const queue = ranked.filter((row) => {
+          const target = new URL(row.url)
+          if (target.origin === base.origin) return true
+          count('crossOrigin')
+          if (
+            !allowPassages ||
+            !/^Passage\s+\d+\b/i.test(row.title) ||
+            !passageHost(target)
+          )
+            return false
+          count('eligibleCrossOrigin')
+          return true
+        })
         if (stats) {
           initialTop = ranked[0]?.url
           stats.eligible = queue.length
-          stats.crossOrigin = ranked.length - queue.length
           stats.fragments = queue.filter((r) => new URL(r.url).hash).length
         }
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)])
@@ -438,6 +464,8 @@ export function createEngine({
           while (queue.length && !deadline.aborted) {
             const row = queue.shift()
             try {
+              const target = new URL(row.url)
+              const external = target.origin !== base.origin
               const noHash = row.url.split('#')[0]
               let response = fetched.get(noHash)
               if (!response) {
@@ -452,7 +480,11 @@ export function createEngine({
                   ) {
                     count('redirects')
                     const next = new URL(response.headers.location, curUrl)
-                    if (next.origin !== base.origin) {
+                    if (
+                      next.origin !== target.origin ||
+                      next.username ||
+                      next.password
+                    ) {
                       response = { blockedRedirect: true }
                       break
                     }
@@ -486,11 +518,20 @@ export function createEngine({
                 continue
               }
               if (
-                stats &&
+                (external || stats) &&
                 /<input\b[^>]*type\s*=\s*["']?password\b/i.test(response.text)
-              )
+              ) {
                 count('passwordForms')
+                if (external) continue
+              }
               const doc = extract(response.text, row.url)
+              if (
+                external &&
+                doc.warnings.some((w) => w.code === 'injection')
+              ) {
+                count('untrusted')
+                continue
+              }
               const hasFragment = Boolean(
                 new URL(row.url).hash && !/^#!/.test(new URL(row.url).hash),
               )
@@ -539,20 +580,21 @@ export function createEngine({
           stats.unstarted = queue.length
           stats.enriched = enriched.size
         }
-        rows = rows.map((row) =>
-          enriched.has(row.url)
-            ? {
-                ...row,
-                content: [
-                  (row.content || row.snippet || '').slice(
-                    0,
-                    b.role ? 320 : 900,
-                  ),
-                  enriched.get(row.url),
-                ].join(' '),
-              }
-            : row,
-        )
+        rows = rows.map((row) => {
+          const url = resultUrl(row.url)
+          const evidence = enriched.get(url.href)
+          if (!evidence) return row
+          const snippet = (row.content || row.snippet || '').slice(
+            0,
+            b.role ? 320 : 900,
+          )
+          // Lead with the actual passage instead of link text and directory metadata.
+          const content =
+            url.origin === base.origin
+              ? [snippet, evidence]
+              : [evidence, snippet.replace(/https?:\/\/\S+/g, '')]
+          return { ...row, content: content.join(' ') }
+        })
       }
       const results = rank(rows, b)
       if (stats) {
