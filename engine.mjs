@@ -2,7 +2,17 @@ import { load } from 'cheerio'
 import { createHash } from 'node:crypto'
 import { request, render } from './network.mjs'
 import { publicSearch } from './public-search.mjs'
-import { rank, candidates, extract, preview, resultUrl } from './extract.mjs'
+import {
+  rank,
+  candidates,
+  extract,
+  preview,
+  resultUrl,
+  isPassageTitle,
+  hasPassageWordBoundary,
+  audiencePattern,
+  topicMatches,
+} from './extract.mjs'
 import { focus } from './focus.mjs'
 
 const error = (code, message) => ({ error: { code, message } })
@@ -22,6 +32,62 @@ function passageHost(url) {
 const passageDirectory = (url) =>
   passageHost(url) ||
   (url.origin === 'https://hack.produck.dev' && !url.username && !url.password)
+
+function selectPassageText(pool, query, role, budget) {
+  const raw = pool
+    .map((s) => s.content)
+    .join(' ')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (raw.length <= budget || !role?.trim()) return raw.slice(0, budget)
+  const audience = audiencePattern(role)
+  const qTerms = [
+    ...new Set(
+      String(query || '')
+        .toLowerCase()
+        .match(/[\p{L}\d]+/gu)
+        ?.filter(
+          (w) =>
+            w.length > 1 &&
+            !/^(the|for|and|with|what|how|is|of|to|in|an|are|on)$/.test(w),
+        ) || [],
+    ),
+  ]
+  const sentences = raw
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'])/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (sentences.length <= 1) return raw.slice(0, budget)
+  const scored = sentences.map((text, idx) => {
+    const low = text.toLowerCase()
+    const topicHits = qTerms.filter(
+      (w) => low.includes(w) || (w.length > 3 && low.includes(w + 's')),
+    ).length
+    const audHits = audience
+      ? new Set(low.match(new RegExp(audience.source, 'gi')) || []).size
+      : 0
+    return { idx, text, score: topicHits * 3 + audHits * 2 }
+  })
+  if (!scored.some((s) => s.score > 0)) return raw.slice(0, budget)
+  const picked = []
+  let len = 0
+  for (const item of [...scored].sort(
+    (a, b) => b.score - a.score || a.idx - b.idx,
+  )) {
+    if (item.score <= 0) break
+    const add = item.text.length + (picked.length ? 1 : 0)
+    if (len + add > budget) continue
+    picked.push(item)
+    len += add
+  }
+  if (!picked.length) return scored.sort((a, b) => b.score - a.score)[0].text.slice(0, budget)
+  return picked
+    .sort((a, b) => a.idx - b.idx)
+    .map((s) => s.text)
+    .join(' ')
+    .slice(0, budget)
+}
 
 function documentKey(raw) {
   const url = new URL(raw)
@@ -424,7 +490,7 @@ export function createEngine({
       const stats =
         !account &&
         process.env.SEARCH_METRICS === '1' &&
-        rows.some((row) => /^Passage\s+\d+/i.test(row.title))
+        rows.some((row) => isPassageTitle(row.title))
           ? {
               candidates: rows.length,
               enabled: Number(process.env.SEARCH_ENRICH === '1'),
@@ -437,18 +503,54 @@ export function createEngine({
       if (process.env.SEARCH_ENRICH === '1' && !account && rows.length > 1) {
         const base = new URL(result.url)
         const ranked = rank(rows, b, 16)
-        const allowPassages =
-          b.role?.trim() && passageDirectory(u) && passageDirectory(base)
+        const rolePresent = Boolean(b.role?.trim())
+        const requestDirOk = passageDirectory(u)
+        const baseDirOk = passageDirectory(base)
+        const allowPassages = rolePresent && requestDirOk && baseDirOk
+        if (stats) {
+          const unique = new Set()
+          for (const row of rows) {
+            try {
+              unique.add(resultUrl(row.url).href)
+            } catch {}
+          }
+          stats.duplicateCandidates = Math.max(0, rows.length - unique.size)
+        }
         const queue = ranked.filter((row) => {
           const target = new URL(row.url)
           if (target.origin === base.origin) return true
           count('crossOrigin')
-          if (
-            !allowPassages ||
-            !/^Passage\s+\d+\b/i.test(row.title) ||
-            !passageHost(target)
-          )
+          if (!rolePresent) {
+            count('missingRole')
             return false
+          }
+          if (!requestDirOk || !baseDirOk) {
+            count('rejectedDirectory')
+            return false
+          }
+          const passageTitle = isPassageTitle(row.title)
+          if (!passageTitle) {
+            count('rejectedTitle')
+            return false
+          }
+          if (!hasPassageWordBoundary(row.title))
+            count('numberedTitleWithoutBoundary')
+          if (target.protocol !== 'https:') {
+            count('rejectedScheme')
+            return false
+          }
+          if (target.port) {
+            count('rejectedPort')
+            return false
+          }
+          if (target.username || target.password) {
+            count('rejectedCredentials')
+            return false
+          }
+          if (!passageHost(target)) {
+            count('rejectedHost')
+            return false
+          }
           count('eligibleCrossOrigin')
           return true
         })
@@ -556,17 +658,18 @@ export function createEngine({
                 const summary = [doc.subject, ...pool.map((s) => s.title)]
                   .filter(Boolean)
                   .join(' ')
-                  .slice(0, 180)
-                enriched.set(
-                  row.url,
-                  (
-                    summary +
-                    ' ' +
-                    (measurement ? measurement.content + ' ' + text : text)
-                  )
-                    .replace(/https?:\/\/\S+/g, '')
-                    .slice(0, 850),
-                )
+                  .replace(/https?:\/\/\S+/g, '')
+                  .slice(0, b.role ? 120 : 180)
+                const bodyBudget = Math.max(200, 850 - summary.length - 1)
+                const bodyText = measurement
+                  ? (measurement.content + ' ' + text)
+                      .replace(/https?:\/\/\S+/g, '')
+                      .slice(0, bodyBudget)
+                  : selectPassageText(pool, b.query, b.role, bodyBudget)
+                const combined = (summary + ' ' + bodyText).trim().slice(0, 850)
+                if (topicMatches(b.query, combined))
+                  count('enrichedTopicMatches')
+                enriched.set(row.url, combined)
               } else count('empty')
             } catch (error) {
               if (deadline.aborted || error?.name === 'TimeoutError')
@@ -597,11 +700,38 @@ export function createEngine({
         })
       }
       const results = rank(rows, b)
-      if (stats) {
+      if (stats && process.env.SEARCH_ENRICH === '1') {
+        const audience = audiencePattern(b.role)
+        let validTopicMatches = 0
+        let topicAndRoleMatches = 0
+        for (const row of rows) {
+          const txt = [row.title, row.content || row.snippet || ''].join(' ')
+          const hasTopic = topicMatches(b.query, txt)
+          if (hasTopic) validTopicMatches++
+          if (hasTopic && audience?.test(txt)) topicAndRoleMatches++
+        }
+        stats.validTopicMatches = validTopicMatches
+        stats.topicAndRoleMatches = topicAndRoleMatches
+        const topRow = results[0]
+          ? rows.find((r) => {
+              try {
+                return resultUrl(r.url).href === results[0].url
+              } catch {
+                return false
+              }
+            }) || results[0]
+          : null
+        const topText = topRow
+          ? [topRow.title, topRow.content || topRow.snippet || ''].join(' ')
+          : ''
+        stats.topHasTopic = Number(Boolean(topRow && topicMatches(b.query, topText)))
+        stats.topHasAudience = Number(
+          Boolean(topRow && audience?.test(topText)),
+        )
         if (initialTop)
           stats.topChanged = Number(results[0]?.url !== initialTop)
-        console.log('metric passages', JSON.stringify(stats))
       }
+      if (stats) console.log('metric passages', JSON.stringify(stats))
       // Provider snippets can mention other roles' features on the same page.
       // Resolve an explicit role against the documented purpose of first-party URLs.
       const roleText = b.role?.trim() || ''
@@ -674,7 +804,7 @@ export function createEngine({
       if (
         b.role &&
         results.length &&
-        results.every((r) => /^Passage\s+\d+/i.test(r.title))
+        results.every((r) => isPassageTitle(r.title))
       ) {
         return { results: results.slice(0, 3) }
       }

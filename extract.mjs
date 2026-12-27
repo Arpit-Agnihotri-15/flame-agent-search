@@ -36,6 +36,49 @@ const words = (s) =>
           !/^(the|for|and|with|what|how|is|of|to|in|an|are|on)$/.test(w),
       ) || [],
   )
+const stripZeroWidth = (s) => String(s ?? '').replace(/[\u200b-\u200f\ufeff]/g, '')
+export const isPassageTitle = (title) =>
+  /^Passage\s+\d+(?!\d)/i.test(clean(stripZeroWidth(title)))
+export const hasPassageWordBoundary = (title) =>
+  /^Passage\s+\d+\b/i.test(clean(stripZeroWidth(title)))
+const termHit = (termSet, w) =>
+  termSet.has(w) ||
+  (w.length > 3 && (termSet.has(w + 's') || termSet.has(w + 'es')))
+const pluralOverlap = (a, b) =>
+  [...a].filter((w) => termHit(b, w)).length / Math.max(1, a.size)
+export const topicMatches = (query, text) => {
+  const q = words(query)
+  const terms = words(text)
+  return q.size > 0 && [...q].every((w) => termHit(terms, w))
+}
+export function audiencePattern(role) {
+  return [
+    [
+      /disaster|relief|humanitarian|emergency|ngo|nonprofit|shelter/i,
+      /\b(?:emergency\s+(?:food|meals?|kitchens?|cooking|feeding|response|mobile|(?!exit|contact|brake|stop|call)\w+)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|(?<!(?:first|teaching|visual|hearing|kitchen|financial)[- ])aid|refugees?|field\s+(?:deployment|kitchens?|hospital|operations|camp|response)|temporary\s+(?:field\s+)?kitchens?|mobile\s+food\s+prep(?:aration)?|affected\s+(?:families|communities|populations?)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
+    ],
+    [
+      /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
+      /\b(?:festivals?|concerts?|catering|crowds?|venues?|vendors?|attendees?|booths?|stalls?|permits?|concessions?|food trucks?|sanitation|open-air|ticketing|pop-up|outdoor\s+events?|large\s+events?|temporary\s+cooking|mobile\s+catering|serving\s+crowds?|serve\s+crowds?|festival\s+logistics|(?:county|state|street|outdoor|open-air|food|arts?|music|summer|community)\s+fairs?)\b/i,
+    ],
+    [
+      /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
+      /\b(?:teaching(?:\s+kitchens?)?|classrooms?|cooking class(?:es)?|cooking courses?|cooking\s+instruction|cooking\s+skills|culinary(?:\s+training)?|training|lessons?|education|workshops?|students?|curriculum|instructors?|educators?|learners?|participants?|nutrition|knife skills|recipes?|hands-on(?:\s+cooking)?|demonstrations?|demonstration\s+kitchens?|community\s+(?:education|kitchens?)|food\s+literacy|(?<!(?:world|first|high|middle|working|top)[- ])class(?:es)?)\b/i,
+    ],
+    [
+      /secur|compliance|infosec|appsec|secops|ciso|dpo|\bsoc\b|privacy|risk|trust|cyber/i,
+      /isolation|vulnerability|sandbox|v8|encrypt|kms|managed key|at rest|vmm|virtual machine monitor|boundary|cordons|securing/i,
+    ],
+    [
+      /financ|budget|cost|pric|cfo|finops|billing|spend|expense|accounting|procure/i,
+      /billing|pricing|charge|fees|free tier|requests? (?:free )?per month|million requests|gb-second|vcpu-second|minimum charge/i,
+    ],
+    [
+      /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|tech(?:nical)?\s+lead|\bcto\b|\bops\b|operations?/i,
+      /memory|cpu|vcpu|runtime|limits|quotas|allocation|mib|gib|\bmb\b|\bgb\b/i,
+    ],
+  ].find(([pattern]) => pattern.test(role || ''))?.[1]
+}
 const overlap = (a, b) =>
   [...a].filter((w) => b.has(w)).length / Math.max(1, a.size)
 // Use the same URL key for ranking and attaching fetched previews.
@@ -148,32 +191,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
       )
       const terms = words(text)
       const match = overlap(roles, terms)
-      const audience = [
-        [
-          /disaster|relief|humanitarian|emergency|ngo|nonprofit|shelter/i,
-          /\b(?:emergency\s+(?!exit|contact|brake|stop|call)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|(?<!(?:first|teaching|visual|hearing|kitchen|financial)[- ])aid|refugees?|field\s+(?:deployment|kitchen|hospital|operations|camp|response)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
-        ],
-        [
-          /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
-          /\b(?:festivals?|concerts?|catering|crowds?|venues?|vendors?|attendees?|booths?|stalls?|permits?|concessions?|food trucks?|sanitation|open-air|ticketing|pop-up|(?:county|state|street|outdoor|open-air|food|arts?|music|summer|community)\s+fairs?)\b/i,
-        ],
-        [
-          /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
-          /\b(?:teaching|classrooms?|cooking class(?:es)?|cooking courses?|culinary|training|lessons?|education|workshops?|students?|curriculum|instructors?|educators?|learners?|participants?|nutrition|knife skills|recipes?|hands-on|demonstrations?|(?<!(?:world|first|high|middle|working|top)[- ])class(?:es)?)\b/i,
-        ],
-        [
-          /secur|compliance|infosec|appsec|secops|ciso|dpo|\bsoc\b|privacy|risk|trust|cyber/i,
-          /isolation|vulnerability|sandbox|v8|encrypt|kms|managed key|at rest|vmm|virtual machine monitor|boundary|cordons|securing/i,
-        ],
-        [
-          /financ|budget|cost|pric|cfo|finops|billing|spend|expense|accounting|procure/i,
-          /billing|pricing|charge|fees|free tier|requests? (?:free )?per month|million requests|gb-second|vcpu-second|minimum charge/i,
-        ],
-        [
-          /engineer|developer|architect|infra|devops|sre|platform|backend|runtime|tech(?:nical)?\s+lead|\bcto\b|\bops\b|operations?/i,
-          /memory|cpu|vcpu|runtime|limits|quotas|allocation|mib|gib|\bmb\b|\bgb\b/i,
-        ],
-      ].find(([pattern]) => pattern.test(role || ''))?.[1]
+      const audience = audiencePattern(role)
       const audienceHits = audience
         ? new Set(
             text.toLowerCase().match(new RegExp(audience.source, 'gi')) || [],
@@ -206,20 +224,9 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
             pat.test(text) &&
             !specPattern.test(text),
         )
-      const relevance =
-        [...q].filter(
-          (w) =>
-            terms.has(w) ||
-            (w.length > 3 && (terms.has(w + 's') || terms.has(w + 'es'))),
-        ).length / Math.max(1, q.size)
-      const topicMatch =
-        role &&
-        q.size > 1 &&
-        [...q].every(
-          (w) =>
-            terms.has(w) ||
-            (w.length > 3 && (terms.has(w + 's') || terms.has(w + 'es'))),
-        )
+      const snippetTerms = words(snippet)
+      const relevance = pluralOverlap(q, terms)
+      const topicMatch = role && q.size > 1 && [...q].every((w) => termHit(terms, w))
       const primary =
         /\b(court opinion|judgment|statute|safety notice|official bulletin|ruling)\b/i.test(
           text,
@@ -278,7 +285,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
       )
       const score =
         (role &&
-        /^Passage\s+\d+/i.test(title) &&
+        isPassageTitle(title) &&
         audience?.test(snippet) &&
         /\bkitchens?\b/i.test(query) &&
         /\b(?:kitchens?|food service|meals?|mass feeding|cooking|catering)\b/i.test(
@@ -286,7 +293,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
         )
           ? 4
           : 0) +
-        (role && /^Passage\s+\d+/i.test(title) && audience?.test(snippet)
+        (role && isPassageTitle(title) && audience?.test(snippet)
           ? Math.min(
               3,
               new Set(
@@ -333,7 +340,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
           : 0) +
         (role &&
         specPattern?.test(snippet) &&
-        [...q].some((w) => terms.has(w + 's'))
+        pluralOverlap(q, snippetTerms) >= 0.5
           ? 4
           : 0) +
         (experiment &&
@@ -343,7 +350,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
         /\d/.test(snippet)
           ? 4
           : 0) +
-        (role && overlap(q, words(snippet)) >= 0.65 && audience?.test(snippet)
+        (role && pluralOverlap(q, snippetTerms) >= 0.65 && audience?.test(snippet)
           ? 5
           : 0) +
         (recent && relevance ? editionWeight(title) : 0) +

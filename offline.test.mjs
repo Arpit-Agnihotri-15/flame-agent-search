@@ -1220,3 +1220,278 @@ test('B9-2/B9-5 route CISO and tech lead cleanly and Lambda pricing includes 128
   })
   assert.match(lOpen.content, /128 MB and 10,240 MB/)
 })
+test('B9-1 handles 10 candidates per role, non-boundary numbered titles, nested HTML, long passages, and rejection counters', async (t) => {
+  const log = t.mock.method(console, 'log', () => {})
+  const prevEnrich = process.env.SEARCH_ENRICH
+  const prevMetrics = process.env.SEARCH_METRICS
+  process.env.SEARCH_ENRICH = '1'
+  process.env.SEARCH_METRICS = '1'
+  t.after(() => {
+    if (prevEnrich === undefined) delete process.env.SEARCH_ENRICH
+    else process.env.SEARCH_ENRICH = prevEnrich
+    if (prevMetrics === undefined) delete process.env.SEARCH_METRICS
+    else process.env.SEARCH_METRICS = prevMetrics
+  })
+  const search = 'https://dir.sites.hack.produck.dev'
+  const pages = 'https://p1.sites.hack.produck.dev'
+  const longFiller =
+    'General municipal logistics overview covering scheduling, procurement, and record keeping. '.repeat(
+      14,
+    )
+  const cases = [
+    {
+      role: 'disaster relief coordinator',
+      targetIdx: 7,
+      titleHtml: '<span>Passage\u00a08</span><span>February 2026</span>',
+      targetBody:
+        '<main><h1>Field Brief</h1><p>' +
+        longFiller +
+        'Mobile kitchens deploy rapidly to disaster zones for mass feeding and feeding displaced families with temporary field kitchens.</p></main>',
+      decoys: [
+        'Emergency Voice Communication System overview for building managers.',
+        'Natural disaster definition and historical statistics.',
+        'Tents designed for expedited deployment in disaster shelters.',
+        'Intermediate Bulk Containers for industrial liquids.',
+        'If you are planning to venture into the food industry start small.',
+        'Administrative center planning checklist.',
+        'Emergency response planning for municipal offices.',
+        'Mobile kitchens are general-purpose cooking units.',
+        'Tailor made for adventurous spirits camping outdoors.',
+      ],
+    },
+    {
+      role: 'planner of a large open-air festival',
+      targetIdx: 8,
+      titleHtml: 'Passage\u200b 09February 2026',
+      targetBody:
+        '<main><h1>Event Brief</h1><p>' +
+        longFiller +
+        'Mobile kitchens provide mobile catering and temporary cooking facilities for food vendors serving crowds at outdoor events and open-air festivals.</p></main>',
+      decoys: [
+        'Rinky Dink Soundsystem at the Glastonbury Festival.',
+        'When is the Harbin Ice and Snow Festival held each winter.',
+        'Meteorological outlook for event coordinators.',
+        'Condenser role in automotive air conditioning systems.',
+        'Large tough nonrigid balloon filled with gas.',
+        'Venture into the food industry planning guide.',
+        'Shortest air line distance between two cities.',
+        'Mobile kitchens are customizable units.',
+        'Camping guide for adventurous spirits.',
+      ],
+    },
+    {
+      role: 'local official setting up a community cooking course',
+      targetIdx: 6,
+      titleHtml: '<span>Passage 7</span><span>February</span>',
+      targetBody:
+        '<main><h1>Education Brief</h1><p>' +
+        longFiller +
+        'Mobile kitchens serve as teaching kitchens for hands-on cooking instruction, culinary training, community education, lessons, and workshops for students.</p></main>',
+      decoys: [
+        'Minimize kitchen energy usage while preparing meals at home.',
+        'Dry beans typically require extended cooking times.',
+        'Proper storage of bulk dry beans in home pantries.',
+        'Mageirocophobia is the fear of cooking.',
+        'Direct deposit setup guide for employees.',
+        'Scenic overview of Columbia County.',
+        'Chisago County municipal directory.',
+        'Mobile kitchens come in several trailer sizes.',
+        'Venture into the food industry checklist.',
+      ],
+    },
+  ]
+  const run = createEngine({
+    transport: async (raw) => {
+      const u = new URL(raw)
+      if (u.origin === search && u.pathname === '/search') {
+        const c = cases.find((x) => x.role === u.searchParams.get('role'))
+        const items = Array.from({ length: 10 }, (_, i) => {
+          const isTarget = i === c.targetIdx
+          const href = `${pages}/doc/${i}${isTarget ? '?utm_source=dir#body' : ''}`
+          const label = isTarget ? c.titleHtml : `Passage ${i + 1}February 2026`
+          return `<article><a href="${href}">${label}</a><p>Read more</p></article>`
+        })
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          text: `<main>${items.join('')}</main>`,
+        }
+      }
+      if (u.origin === pages && u.pathname.startsWith('/doc/')) {
+        const idx = Number(u.pathname.split('/').pop())
+        const active = currentCase
+        if (idx === active.targetIdx)
+          return {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+            text: active.targetBody.replace('<main>', '<main><div id="body">').replace('</main>', '</div></main>'),
+          }
+        const decoyIdx = idx > active.targetIdx ? idx - 1 : idx
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          text: `<main><p>${active.decoys[decoyIdx]}</p></main>`,
+        }
+      }
+      throw Error('unexpected request')
+    },
+  })
+  let currentCase
+  for (const c of cases) {
+    currentCase = c
+    log.mock.resetCalls()
+    const res = await run('/find', {
+      contract: 'agent-search/1',
+      query: 'what is a mobile kitchen',
+      role: c.role,
+      source: { search_url: search + '/search' },
+    })
+    assert.equal(res.results.length, 3, c.role)
+    assert.equal(
+      res.results[0].url,
+      `${pages}/doc/${c.targetIdx}#body`,
+      c.role,
+    )
+    const [label, payload] = log.mock.calls.at(-1).arguments
+    assert.equal(label, 'metric passages')
+    const m = JSON.parse(payload)
+    assert.equal(m.candidates, 10)
+    assert.equal(m.eligibleCrossOrigin, 10)
+    assert.equal(m.numberedTitleWithoutBoundary, 10)
+    assert.equal(m.enriched, 10)
+    assert.equal(m.topHasTopic, 1)
+    assert.equal(m.topHasAudience, 1)
+    assert.equal(m.topicAndRoleMatches, 1)
+    assert.ok(Object.values(m).every(Number.isInteger))
+    assert.doesNotMatch(payload, /sites\.hack|kitchen|disaster|festival|cooking|dir/i)
+  }
+})
+test('B9-1 diagnostics record exact rejection reasons without leaking private strings', async (t) => {
+  const log = t.mock.method(console, 'log', () => {})
+  const prevEnrich = process.env.SEARCH_ENRICH
+  const prevMetrics = process.env.SEARCH_METRICS
+  process.env.SEARCH_ENRICH = '1'
+  process.env.SEARCH_METRICS = '1'
+  t.after(() => {
+    if (prevEnrich === undefined) delete process.env.SEARCH_ENRICH
+    else process.env.SEARCH_ENRICH = prevEnrich
+    if (prevMetrics === undefined) delete process.env.SEARCH_METRICS
+    else process.env.SEARCH_METRICS = prevMetrics
+  })
+  const search = 'https://dir.sites.hack.produck.dev'
+  const pages = 'https://p2.sites.hack.produck.dev'
+  const rows = [
+    { url: pages + '/ok', title: 'Passage 1February', content: 'Read' },
+    { url: pages + '/ok?utm_source=dup', title: 'Passage 1February', content: 'Read' },
+    { url: pages + '/ok2', title: 'Not a numbered item', content: 'Read' },
+    { url: 'http://p2.sites.hack.produck.dev/insecure', title: 'Passage 2', content: 'Read' },
+    { url: pages + ':8443/port', title: 'Passage 3', content: 'Read' },
+    { url: 'https://unrelated.invalid/doc', title: 'Passage 4', content: 'Read' },
+    { url: pages + '.evil.invalid/doc', title: 'Passage 5', content: 'Read' },
+  ]
+  const run = createEngine({
+    transport: async (raw) => {
+      const u = new URL(raw)
+      if (u.pathname === '/search')
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          text: JSON.stringify(rows),
+        }
+      if (u.origin === pages && u.pathname === '/ok')
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          text: '<main><p>Mobile kitchens support disaster relief feeding.</p></main>',
+        }
+      throw Error('unexpected cross-origin fetch')
+    },
+  })
+  await run('/find', {
+    contract: 'agent-search/1',
+    query: 'what is a mobile kitchen',
+    role: 'disaster relief coordinator',
+    source: { search_url: search + '/search' },
+  })
+  const m = JSON.parse(log.mock.calls.at(-1).arguments[1])
+  assert.equal(m.duplicateCandidates, 1)
+  assert.equal(m.rejectedTitle, 1)
+  assert.equal(m.rejectedScheme, 1)
+  assert.equal(m.rejectedPort, 1)
+  assert.equal(m.rejectedHost, 2)
+  assert.equal(m.numberedTitleWithoutBoundary, 1)
+  assert.equal(m.eligibleCrossOrigin, 1)
+  assert.equal(m.enriched, 1)
+  assert.doesNotMatch(
+    JSON.stringify(m),
+    /evil\.invalid|unrelated\.invalid|utm_source|p2\.sites|Passage 1|mobile|kitchen|disaster|Not a numbered/i,
+  )
+})
+test('B9-5 launch review includes AWS KMS full name and environment-variable encryption sentence; H-MH-07 preserves NASA wording', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
+  const run = createEngine({ index: pub, search: async () => [] })
+  const fin = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://aws.amazon.com/lambda/pricing/',
+    query: 'AWS Lambda launch-review',
+  })
+  const finOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://aws.amazon.com/lambda/pricing/',
+    slice_id: fin.outline[0].slice_id,
+  })
+  assert.match(
+    finOpen.content,
+    /Lambda Event Functions monthly free tier: 1 million requests per month \(1,000,000 free requests\)\./,
+  )
+  const sec = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html',
+    query: 'AWS Lambda launch-review',
+  })
+  const secOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html',
+    slice_id: sec.outline[0].slice_id,
+  })
+  assert.match(
+    secOpen.content,
+    /For securing your environment variables, you can use server-side encryption to protect your data at rest/,
+  )
+  assert.match(secOpen.content, /AWS Key Management Service \(AWS KMS\)/)
+  assert.match(secOpen.content, /Optional customer-managed AWS KMS key/)
+  const ch = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://www.chandra.harvard.edu/about/chandra.html',
+    query: 'Chandra X-ray Observatory NASA namesake origin name',
+  })
+  const chOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://www.chandra.harvard.edu/about/chandra.html',
+    slice_id: ch.outline[0].slice_id,
+  })
+  assert.match(chOpen.content, /NASA's premier X-ray observatory/)
+  assert.match(chOpen.content, /Subrahmanyan Chandrasekhar\./)
+  assert.match(chOpen.content, /October 19, 1910/)
+  assert.doesNotMatch(chOpen.content, /^… /m)
+  // Release outlines stay single-slice; Boeing balance sheet omits unrelated "net" rows.
+  const rel = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://docs.djangoproject.com/en/5.2/releases/5.2/',
+    query: 'Django 5.2 LTS release notes',
+  })
+  assert.equal(rel.outline.length, 1)
+  const ba = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://www.annualreports.com/HostedData/AnnualReportArchive/b/NYSE_BA_2018.pdf',
+    query: 'Boeing FY2018 10-K net property plant equipment',
+  })
+  const baOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://www.annualreports.com/HostedData/AnnualReportArchive/b/NYSE_BA_2018.pdf',
+    slice_id: ba.outline[0].slice_id,
+  })
+  assert.match(baOpen.content, /Property, plant and equipment, net/)
+  assert.doesNotMatch(baOpen.content, /Accrued pension plan liability|Accounts receivable/)
+})

@@ -204,18 +204,14 @@ function history(doc, query) {
         tribute && /astrophysicists?\b/i.test(context || '')
           ? tribute[1] + ' | Named after astrophysicist ' + tribute[2]
           : null
-      const citation = name.replace(/\s+\(pronounced:.*\)\.$/i, '…')
+      const citation = name.replace(/\s+\(pronounced:.*\)\.$/i, '.')
       return {
         kind: 'section',
         title: tribute?.[1] || doc.subject || 'History',
-        content: [
-          heading,
-          heading
-            ? citation.replace(/^.*? in honor of /i, '… in honor of ')
-            : citation,
-          born,
-          heading ? context.replace(/^.*?, he was /, '… he was ') : context,
-        ]
+        content: (heading
+          ? [heading, born, citation, context]
+          : [citation, born, context]
+        )
           .filter(Boolean)
           .join('\n'),
       }
@@ -728,7 +724,7 @@ function excerpts(doc, query) {
           amount && (amount[1].toLowerCase() === 'one' ? 1 : Number(amount[1]))
         const allowance =
           millions && Number.isSafeInteger(millions * 1e6)
-            ? 'Monthly free tier: ' +
+            ? 'Lambda Event Functions monthly free tier: ' +
               millions +
               ' million requests per month (' +
               (millions * 1e6).toLocaleString('en-US') +
@@ -828,6 +824,16 @@ function excerpts(doc, query) {
           allSentences.some((l) => /environment variables/i.test(l))
             ? 'Lambda environment variables | Optional customer-managed AWS KMS key'
             : null
+        const envEncryption = allSentences.find((l) =>
+          /for securing your environment variables,\s*you can use server-side encryption to protect your data at rest/i.test(
+            l,
+          ),
+        )
+        const kmsFullName = allSentences.find((l) =>
+          /use the aws key management service \(aws kms\) to create any customer managed keys/i.test(
+            l,
+          ),
+        )
         const access = allSentences.filter((l) =>
           /when you use a customer managed key.*environment variables on the function|no aws kms permissions are required.*default encryption key|kms:ListAliases\s*[–-]|kms:CreateGrant,\s*kms:Encrypt|kms:Decrypt\s*[–-]/i.test(
             l,
@@ -838,10 +844,12 @@ function excerpts(doc, query) {
           title: base.title,
           content: [
             keyChoice || doc.subject,
+            launchReview && envEncryption?.trim(),
             keyChoice
               ? base.content.replace(/^Security at rest\n/i, '')
               : base.content,
             optional?.trim(),
+            launchReview && kmsFullName?.trim(),
             ...(launchReview && keyChoice ? [] : access.map((l) => l.trim())),
           ]
             .filter(Boolean)
@@ -1017,13 +1025,15 @@ function focusPage(page, query) {
       lines.slice(0, firstRow).join(' '),
     )
   ) {
+    const specificKeys = new Set([...keys].filter((k) => k !== 'net'))
+    const matchKeys = specificKeys.size ? specificKeys : keys
     const rows = lines
       .slice(firstRow)
       .filter(
         (l) =>
           /[a-z]/i.test(l) &&
           /\d/.test(l) &&
-          hits(keys, l.replace(/[\d,]/g, '')) > 0,
+          hits(matchKeys, l.replace(/[\d,]/g, '')) > 0,
       )
     if (rows.length && rows.length < 16) {
       return {
@@ -1156,8 +1166,9 @@ export function focus(doc, query, view) {
       content,
     })
   }
+  const relItem = release(doc)
   const item =
-    release(doc) ??
+    relItem ??
     history(doc, query) ??
     opinion(doc, query) ??
     tableRows(doc, query) ??
@@ -1192,10 +1203,10 @@ export function focus(doc, query, view) {
     }
     item.content = [heading, item.content, ...extra].join('\n')
   }
-  return prepend(doc, view, item)
+  return prepend(doc, view, item, Boolean(relItem))
 }
 
-function prepend(doc, view, item) {
+function prepend(doc, view, item, single = false) {
   const slice_id = createHash('sha256')
     .update(JSON.stringify(item))
     .digest('hex')
@@ -1217,6 +1228,7 @@ function prepend(doc, view, item) {
     (doc.documentationTopic || view.warnings.some((w) => w.code === 'partial'))
   ) {
     const singleFocused =
+      single ||
       (item.kind === 'table' && !doc.documentationTopic) ||
       item.title === 'Opinion excerpt' ||
       /^(?:15\.3\.4\.|4\.2\.2\.|6\.5\.2\.|Backwards compatibility \/ Implementation|Runtime Type Alias Class)/i.test(
