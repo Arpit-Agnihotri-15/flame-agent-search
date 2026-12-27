@@ -168,8 +168,8 @@ const groups = [
     /AWS Lambda/i,
     [
       /Event Functions.*one million requests.*per month.*1,000,000 free requests/is,
-      /Function memory allocation.*10,240 MB.*Maximum function memory allocation \| 10240 MB/is,
-      /Environment variables.*Optional customer-managed AWS KMS key.*By default, Lambda uses an AWS managed key.*customer managed key for encryption at rest/is,
+      /Function memory allocation.*128 MB to 10,240 MB/is,
+      /environment variables.*By default, Lambda uses an AWS managed key.*customer managed key for encryption at rest/is,
     ],
   ],
   [
@@ -242,11 +242,11 @@ await replay('H-MH-07', null, async (call, read) => {
   for (const [query, pattern] of [
     [
       'Chandra X-ray Observatory NASA namesake origin name',
-      /named after astrophysicist Subrahmanyan Chandrasekhar/i,
+      /in honor of.*Subrahmanyan Chandrasekhar/i,
     ],
     [
       'birth year of the astrophysicist the Chandra X-ray Observatory was named for',
-      /Birth year: 1910/,
+      /Born: 19 October 1910/,
     ],
     [
       'Spitzer Space Telescope NASA launch year',

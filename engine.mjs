@@ -655,8 +655,11 @@ export function createEngine({
                       s.content,
                     ),
                   )
-                const summary = [doc.subject, ...pool.map((s) => s.title)]
-                  .filter(Boolean)
+                const summary = [
+                  ...new Set(
+                    [doc.subject, ...pool.map((s) => s.title)].filter(Boolean),
+                  ),
+                ]
                   .join(' ')
                   .replace(/https?:\/\/\S+/g, '')
                   .slice(0, b.role ? 120 : 180)
@@ -704,14 +707,26 @@ export function createEngine({
         const audience = audiencePattern(b.role)
         let validTopicMatches = 0
         let topicAndRoleMatches = 0
+        let maxAudienceHitsOnTopic = 0
         for (const row of rows) {
           const txt = [row.title, row.content || row.snippet || ''].join(' ')
           const hasTopic = topicMatches(b.query, txt)
-          if (hasTopic) validTopicMatches++
-          if (hasTopic && audience?.test(txt)) topicAndRoleMatches++
+          const audHits = audience
+            ? new Set(
+                txt.toLowerCase().match(new RegExp(audience.source, 'gi')) ||
+                  [],
+              ).size
+            : 0
+          if (hasTopic) {
+            validTopicMatches++
+            if (audHits > maxAudienceHitsOnTopic)
+              maxAudienceHitsOnTopic = audHits
+          }
+          if (hasTopic && audHits > 0) topicAndRoleMatches++
         }
         stats.validTopicMatches = validTopicMatches
         stats.topicAndRoleMatches = topicAndRoleMatches
+        stats.maxAudienceHitsOnTopic = maxAudienceHitsOnTopic
         const topRow = results[0]
           ? rows.find((r) => {
               try {
@@ -727,6 +742,9 @@ export function createEngine({
         stats.topHasTopic = Number(Boolean(topRow && topicMatches(b.query, topText)))
         stats.topHasAudience = Number(
           Boolean(topRow && audience?.test(topText)),
+        )
+        stats.nonTopicOutrankedTopic = Number(
+          !stats.topHasTopic && validTopicMatches > 0,
         )
         if (initialTop)
           stats.topChanged = Number(results[0]?.url !== initialTop)

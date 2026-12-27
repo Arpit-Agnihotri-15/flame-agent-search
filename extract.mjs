@@ -55,7 +55,7 @@ export function audiencePattern(role) {
   return [
     [
       /disaster|relief|humanitarian|emergency|ngo|nonprofit|shelter/i,
-      /\b(?:emergency\s+(?:food|meals?|kitchens?|cooking|feeding|response|mobile|(?!exit|contact|brake|stop|call)\w+)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|(?<!(?:first|teaching|visual|hearing|kitchen|financial)[- ])aid|refugees?|field\s+(?:deployment|kitchens?|hospital|operations|camp|response)|temporary\s+(?:field\s+)?kitchens?|mobile\s+food\s+prep(?:aration)?|affected\s+(?:families|communities|populations?)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
+      /\b(?:emergency\s+(?:food|meals?|kitchens?|cooking|feeding|response|mobile|(?!exit|contact|brake|stop|call)\w+)|disasters?|shelters?|relief|evacuees?|evacuat|humanitarian|mass feeding|crisis|catastroph\w*|wildfires?|tornado(?:es)?|cyclones?|tsunamis?|famine|deploy\w*|rapid\s+response|power\s+(?:outages?|loss)|food\s+(?:distribution|relief|supply|banks?|pantr(?:y|ies)|insecurity)|hot\s+meals?|large-scale\s+(?:feeding|meals?)|self-contained|off-grid|red\s+cross|fema|ngos?|non-?profits?|volunteers?|(?<!(?:first|teaching|visual|hearing|kitchen|financial)[- ])aid|refugees?|field\s+(?:deployment|kitchens?|hospital|operations|camp|response)|temporary\s+(?:field\s+)?kitchens?|mobile\s+food\s+prep(?:aration)?|affected\s+(?:families|communities|populations?)|hurricanes?|floods?|earthquakes?|responders?|survivors?|displaced)\b/i,
     ],
     [
       /festival|event|concert|fair|planner|organi[sz]er|catering|outdoor/i,
@@ -211,7 +211,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
         ],
         [
           /course|education|class|culinary|school|training|instructor|teacher|educator|workshop|cooking/i,
-          /\b(?:train|teaching|workshops?|lessons?|community cook|classrooms?|culinary|students?|curriculum|cooking courses?|cooking class(?:es)?|educators?|learners?|recipes?|hands-on)\b/i,
+          /\b(?:train|teaching(?:\s+kitchens?)?|workshops?|lessons?|community cook|community education|classrooms?|culinary\s+(?:training|education|class(?:es)?|courses?|schools?|workshops?|students?|curriculum)|students?|curriculum|cooking courses?|cooking class(?:es)?|cooking instruction|educators?|learners?|hands-on|food literacy)\b/i,
         ],
       ]
       const matchedSpec = specific.find(([intent]) => intent.test(role || ''))
@@ -284,8 +284,10 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
           !want.test(title),
       )
       const score =
+        (role && isPassageTitle(title) && topicMatch && !otherSpec ? 12 : 0) +
         (role &&
         isPassageTitle(title) &&
+        relevance > 0 &&
         audience?.test(snippet) &&
         /\bkitchens?\b/i.test(query) &&
         /\b(?:kitchens?|food service|meals?|mass feeding|cooking|catering)\b/i.test(
@@ -293,7 +295,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
         )
           ? 4
           : 0) +
-        (role && isPassageTitle(title) && audience?.test(snippet)
+        (role && isPassageTitle(title) && relevance > 0 && audience?.test(snippet)
           ? Math.min(
               3,
               new Set(
@@ -334,7 +336,7 @@ export function rank(items, { query, role, freshness, source }, limit = 10) {
           ? 2
           : 0) +
         (role && specPattern?.test(text) && audience?.test(text) ? 3 : 0) +
-        (otherSpec ? -3 : 0) +
+        (otherSpec ? -6 : 0) +
         (experiment && /\b(?:best|top \d+|roundup|listicle)\b/i.test(title)
           ? -1
           : 0) +

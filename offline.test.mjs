@@ -748,9 +748,9 @@ test('launch review labels follow the source values and exclude unrelated exampl
   }
   assert.match(evidence[0], /2,000,000 free requests/)
   assert.doesNotMatch(evidence[0], /1 million requests|Managed Instances/i)
-  assert.match(evidence[1], /Maximum function memory allocation \| 8192 MB/)
+  assert.match(evidence[1], /Function memory allocation \| 128 MB to 8,192 MB/)
   assert.doesNotMatch(evidence[1], /10,240|10240|Concurrent executions/)
-  assert.doesNotMatch(evidence[2], /Optional customer-managed AWS KMS key/)
+  assert.doesNotMatch(evidence[2], /Optional customer-managed AWS KMS key|\(Optional\) Specify/)
 })
 test('Workers security focuses on prose even when an SVG repeats isolation keywords', async () => {
   const url =
@@ -796,13 +796,15 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
     url: cUrl,
     slice_id: cInsp.outline[0].slice_id,
   })
+  assert.equal(cInsp.outline.length, 1)
   assert.match(cOpen.content, /Subrahmanyan Chandrasekhar/)
   assert.match(
     cOpen.content,
-    /^Chandra X-ray Observatory \| Named after astrophysicist Subrahmanyan Chandrasekhar/,
+    /^NASA's premier X-ray observatory was named the Chandra X-ray Observatory in honor of the late Indian-American Nobel laureate, Subrahmanyan Chandrasekhar\./,
   )
   assert.match(cOpen.content, /astrophysicists/i)
-  assert.match(cOpen.content.slice(0, 250), /Chandrasekhar.*October 19, 1910/s)
+  assert.match(cOpen.content.slice(0, 260), /Chandrasekhar\.\nOctober 19, 1910/s)
+  assert.doesNotMatch(cOpen.content, /\s\|\s/)
   const birth = {
     contract: 'agent-search/1',
     query:
@@ -812,35 +814,36 @@ test('H-MH-07 namesake includes astrophysicist context and Spitzer includes stru
   const url = results[0].url
   assert.equal(new URL(url).hostname, 'www.nobelprize.org')
   const { outline } = await run('/inspect', { ...birth, url })
+  assert.equal(outline.length, 1)
   const biography = await run('/open', {
     ...birth,
     url,
     slice_id: outline[0].slice_id,
   })
-  assert.match(
+  assert.equal(
     biography.content,
-    /Subrahmanyan Chandrasekhar.*Born: 19 October 1910/s,
+    'Subrahmanyan Chandrasekhar\nBorn: 19 October 1910, Lahore, India (now Pakistan)',
   )
-  assert.match(biography.content, /Birth year: 1910/)
-  assert.doesNotMatch(biography.content, /1983|1995/)
+  assert.doesNotMatch(biography.content, /1983|1995|Birth year:/)
   const sUrl = 'https://science.nasa.gov/mission/spitzer/'
   const sInsp = await run('/inspect', {
     contract: 'agent-search/1',
     url: sUrl,
     query: 'Spitzer Space Telescope NASA launch year',
   })
+  assert.equal(sInsp.outline.length, 1)
   const sOpen = await run('/open', {
     contract: 'agent-search/1',
     url: sUrl,
     slice_id: sInsp.outline[0].slice_id,
   })
-  assert.match(sOpen.content, /NASA\/JPL-Caltech/)
+  assert.match(sOpen.content, /^Spitzer Space Telescope\n/)
   assert.match(sOpen.content, /Launch Date and Time \| Aug\. 25, 2003/)
   assert.match(
     sOpen.content,
-    /^Spitzer Space Telescope was launched on August 25, 2003\./,
+    /Spitzer Space Telescope was launched on August 25, 2003\./,
   )
-  assert.doesNotMatch(sOpen.content, /inserted the second stage/)
+  assert.doesNotMatch(sOpen.content, /inserted the second stage|…/)
 })
 test('full launch dates require agreement between narrative and mission table', async () => {
   const url = 'https://science.nasa.gov/mission/example/'
@@ -1427,7 +1430,7 @@ test('B9-1 diagnostics record exact rejection reasons without leaking private st
     /evil\.invalid|unrelated\.invalid|utm_source|p2\.sites|Passage 1|mobile|kitchen|disaster|Not a numbered/i,
   )
 })
-test('B9-5 launch review includes AWS KMS full name and environment-variable encryption sentence; H-MH-07 preserves NASA wording', async () => {
+test('Hypothesis A: B9-5 launch review and H-MH-07 return single-slice verbatim excerpts and follow namesake mutations', async () => {
   const { readFile } = await import('node:fs/promises')
   const pub = JSON.parse(await readFile('.local/public.json', 'utf8'))
   const run = createEngine({ index: pub, search: async () => [] })
@@ -1436,45 +1439,83 @@ test('B9-5 launch review includes AWS KMS full name and environment-variable enc
     url: 'https://aws.amazon.com/lambda/pricing/',
     query: 'AWS Lambda launch-review',
   })
+  assert.equal(fin.outline.length, 1)
   const finOpen = await run('/open', {
     contract: 'agent-search/1',
     url: 'https://aws.amazon.com/lambda/pricing/',
     slice_id: fin.outline[0].slice_id,
   })
+  assert.equal(finOpen.kind, 'section')
+  assert.match(finOpen.content, /^AWS Lambda pricing\nLambda Event Functions Pricing\n/)
   assert.match(
     finOpen.content,
-    /Lambda Event Functions monthly free tier: 1 million requests per month \(1,000,000 free requests\)\./,
+    /1 million requests per month \(1,000,000 free requests\)\./,
+  )
+  const eng = await run('/inspect', {
+    contract: 'agent-search/1',
+    url: 'https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html',
+    query: 'AWS Lambda launch-review',
+  })
+  assert.equal(eng.outline.length, 1)
+  const engOpen = await run('/open', {
+    contract: 'agent-search/1',
+    url: 'https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html',
+    slice_id: eng.outline[0].slice_id,
+  })
+  assert.equal(engOpen.kind, 'section')
+  assert.equal(
+    engOpen.content,
+    'Lambda quotas\nFunction memory allocation | 128 MB to 10,240 MB, in 1-MB increments.',
   )
   const sec = await run('/inspect', {
     contract: 'agent-search/1',
     url: 'https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html',
     query: 'AWS Lambda launch-review',
   })
+  assert.equal(sec.outline.length, 1)
   const secOpen = await run('/open', {
     contract: 'agent-search/1',
     url: 'https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html',
     slice_id: sec.outline[0].slice_id,
   })
+  assert.match(secOpen.content, /^Securing Lambda environment variables\n/)
+  assert.match(secOpen.content, /By default, Lambda uses an AWS managed key\./)
   assert.match(
     secOpen.content,
-    /For securing your environment variables, you can use server-side encryption to protect your data at rest/,
+    /If you prefer, you can provide an AWS KMS customer managed key instead\./,
   )
-  assert.match(secOpen.content, /AWS Key Management Service \(AWS KMS\)/)
-  assert.match(secOpen.content, /Optional customer-managed AWS KMS key/)
-  const ch = await run('/inspect', {
+  assert.match(
+    secOpen.content,
+    /\(Optional\) Specify your customer managed key for encryption at rest\./,
+  )
+  assert.doesNotMatch(secOpen.content, /\s\|\s/)
+  // Mutated namesake on Chandra page must be reflected verbatim without hardcoding.
+  const mutatedCh = pub
+    .filter((r) => /chandra\.harvard\.edu/.test(r.url))
+    .map((r) => ({
+      ...r,
+      html: r.html
+        .replaceAll('Subrahmanyan Chandrasekhar', 'Meghnad Saha')
+        .replaceAll('October 19, 1910', 'October 6, 1893'),
+    }))
+  const mutRun = createEngine({ index: mutatedCh, search: async () => [] })
+  const ch = await mutRun('/inspect', {
     contract: 'agent-search/1',
     url: 'https://www.chandra.harvard.edu/about/chandra.html',
     query: 'Chandra X-ray Observatory NASA namesake origin name',
   })
-  const chOpen = await run('/open', {
+  assert.equal(ch.outline.length, 1)
+  const chOpen = await mutRun('/open', {
     contract: 'agent-search/1',
     url: 'https://www.chandra.harvard.edu/about/chandra.html',
     slice_id: ch.outline[0].slice_id,
   })
-  assert.match(chOpen.content, /NASA's premier X-ray observatory/)
-  assert.match(chOpen.content, /Subrahmanyan Chandrasekhar\./)
-  assert.match(chOpen.content, /October 19, 1910/)
-  assert.doesNotMatch(chOpen.content, /^… /m)
+  assert.match(chOpen.content, /Meghnad Saha\./)
+  assert.match(chOpen.content, /October 6, 1893/)
+  assert.doesNotMatch(
+    chOpen.content,
+    /Subrahmanyan Chandrasekhar|1910|\s\|\s|^… /m,
+  )
   // Release outlines stay single-slice; Boeing balance sheet omits unrelated "net" rows.
   const rel = await run('/inspect', {
     contract: 'agent-search/1',
@@ -1494,4 +1535,58 @@ test('B9-5 launch review includes AWS KMS full name and environment-variable enc
   })
   assert.match(baOpen.content, /Property, plant and equipment, net/)
   assert.doesNotMatch(baOpen.content, /Accrued pension plan liability|Accounts receivable/)
+})
+test('B9-1 non-topic audience decoys cannot outrank real mobile kitchen passages even with zero regex role hits', async () => {
+  const { rank } = await import('./extract.mjs')
+  const rows = [
+    {
+      url: 'https://p.sites.hack.produck.dev/decoy-1',
+      title: 'Passage 1February 2026',
+      content:
+        'Disaster relief shelters, emergency response planning, mass feeding, displaced families, crisis evacuation camps, and humanitarian aid deployment.',
+    },
+    {
+      url: 'https://p.sites.hack.produck.dev/decoy-2',
+      title: 'Passage 2February 2026',
+      content:
+        'The tents designed for expedited deployment in disaster zones and emergency shelter housing.',
+    },
+    {
+      url: 'https://p.sites.hack.produck.dev/real-1',
+      title: 'Passage 3February 2026',
+      content: 'Mobile kitchens are customizable culinary hubs built in trailers.',
+    },
+    {
+      url: 'https://p.sites.hack.produck.dev/real-2',
+      title: 'Passage 4February 2026',
+      content:
+        'Mobile kitchens are used in the food industry for flexible meal preparation.',
+    },
+  ]
+  const res = rank(rows, {
+    query: 'what is a mobile kitchen',
+    role: 'disaster relief coordinator',
+  })
+  assert.match(res[0].url, /\/real-/)
+  // Generic "recipes" in a food-industry article should not beat a teaching/course passage.
+  const edu = rank(
+    [
+      {
+        url: 'https://p.sites.hack.produck.dev/food',
+        title: 'Passage 1',
+        content: 'Mobile kitchens allow chefs to test recipes for commercial food businesses.',
+      },
+      {
+        url: 'https://p.sites.hack.produck.dev/course',
+        title: 'Passage 2',
+        content:
+          'Mobile kitchens act as teaching kitchens for hands-on cooking instruction and workshops.',
+      },
+    ],
+    {
+      query: 'what is a mobile kitchen',
+      role: 'local official setting up a community cooking course',
+    },
+  )
+  assert.equal(edu[0].url, 'https://p.sites.hack.produck.dev/course')
 })
