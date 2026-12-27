@@ -1028,7 +1028,14 @@ function excerpts(doc, query) {
   }
 }
 
-function focusPage(page, query) {
+function stemTerm(w) {
+  if (w.length > 4 && w.endsWith('ies')) return w.slice(0, -3) + 'y'
+  if (w.length > 3 && /(?:ses|xes|ches|shes)$/.test(w)) return w.slice(0, -2)
+  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1)
+  return w
+}
+
+function focusPage(page, query, catalog = '') {
   const lines = page.content
     .split('\n')
     .map((s) => s.trim().replace(/(?:\.\s*){4,}/g, ' '))
@@ -1046,16 +1053,63 @@ function focusPage(page, query) {
       lines.slice(0, firstRow).join(' '),
     )
   ) {
-    const specificKeys = new Set([...keys].filter((k) => k !== 'net'))
-    const matchKeys = specificKeys.size ? specificKeys : keys
-    const rows = lines
-      .slice(firstRow)
-      .filter(
-        (l) =>
-          /[a-z]/i.test(l) &&
-          /\d/.test(l) &&
-          hits(matchKeys, l.replace(/[\d,]/g, '')) > 0,
+    const entityKeys = terms(
+      String(catalog).split(
+        /\b(?:fy\s*\d{4}|\d{4}|form|annual|report)\b/i,
+      )[0],
+    )
+    const boilerplate = new Set([
+      'net',
+      'total',
+      'million',
+      'millions',
+      'thousand',
+      'thousands',
+      'fiscal',
+      'year',
+      'years',
+      'two',
+      'three',
+      'consolidated',
+      'balance',
+      'sheet',
+      'sheets',
+      'statement',
+      'statements',
+      'position',
+      'financial',
+      'annual',
+      'report',
+      'form',
+      '10',
+      'december',
+      'january',
+      'february',
+      'march',
+      'april',
+      'may',
+      'june',
+      'july',
+      'august',
+      'september',
+      'october',
+      'november',
+      'ended',
+      ...entityKeys,
+    ])
+    const specificKeys = new Set(
+      [...keys].filter((k) => !boilerplate.has(k)).map(stemTerm),
+    )
+    const matchKeys = specificKeys.size
+      ? specificKeys
+      : new Set([...keys].map(stemTerm))
+    const rows = lines.slice(firstRow).filter((l) => {
+      if (!/[a-z]/i.test(l) || !/\d/.test(l)) return false
+      const rowTerms = new Set(
+        [...terms(l.replace(/[\d,]/g, ''))].map(stemTerm),
       )
+      return [...rowTerms].some((w) => matchKeys.has(w))
+    })
     if (rows.length && rows.length < 16) {
       return {
         kind: 'table',
@@ -1194,7 +1248,7 @@ export function focus(doc, query, view) {
     opinion(doc, query) ??
     tableRows(doc, query) ??
     (/^Page \d+$/.test(first.title)
-      ? focusPage(first, query)
+      ? focusPage(first, query, doc.catalog)
       : excerpts(doc, query))
   const maxLen = doc.documentationTopic ? 2600 : 2300
   if (!item || item.content.length > maxLen) return view

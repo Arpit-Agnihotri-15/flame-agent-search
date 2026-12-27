@@ -1589,4 +1589,77 @@ test('B9-1 non-topic audience decoys cannot outrank real mobile kitchen passages
     },
   )
   assert.equal(edu[0].url, 'https://p.sites.hack.produck.dev/course')
+  // Disaster-relief phrasing using recovery/aftermath/portable/rations should beat a generic passage.
+  const relief = rank(
+    [
+      {
+        url: 'https://p.sites.hack.produck.dev/generic',
+        title: 'Passage 1February 2026',
+        content: 'Mobile kitchens are customizable culinary hubs built in trailers.',
+      },
+      {
+        url: 'https://p.sites.hack.produck.dev/relief',
+        title: 'Passage 2February 2026',
+        content:
+          'Mobile kitchens support aftermath recovery with portable, self-sufficient soup kitchens serving rations and sustenance.',
+      },
+      {
+        url: 'https://p.sites.hack.produck.dev/decoy',
+        title: 'Passage 3February 2026',
+        content:
+          'Portable generators and recovery planning for aftermath logistics and rations distribution.',
+      },
+    ],
+    {
+      query: 'what is a mobile kitchen',
+      role: 'disaster relief coordinator',
+    },
+  )
+  assert.equal(relief[0].url, 'https://p.sites.hack.produck.dev/relief')
+})
+
+test('focusPage matches singular/plural balance-sheet rows and ignores company boilerplate', async () => {
+  const { focus } = await import('./focus.mjs')
+  const makeDoc = (label = 'Inventory', totalLabel = 'Total Acme stockholders equity') => {
+    const content = [
+      'Page 48',
+      '($ in millions)',
+      'At December 31: 2023 2022',
+      'Current assets',
+      `${label} K 1,161 1,552`,
+      'Prepaid expenses 2,639 2,611',
+      'Total current assets 32,908 29,118',
+      'Total assets 135,241 127,243',
+      'Total liabilities 112,628 105,222',
+      `${totalLabel} 22,533 21,944`,
+    ].join('\n')
+    return {
+      indexed: true,
+      catalog: 'Acme FY2023 2023 Annual Report',
+      slices: [{ slice_id: 'p48', kind: 'section', title: 'Page 48', content }],
+      warnings: [],
+    }
+  }
+  const view = (doc) => ({
+    outline: [{ slice_id: 'p48', kind: 'section', title: 'Page 48', tokens: 80 }],
+    warnings: [],
+  })
+  const doc = makeDoc()
+  const both = focus(doc, 'Acme 2023 inventories and total current assets', view(doc))
+  const bothContent = doc.views.get(both.outline[0].slice_id).content
+  assert.match(bothContent, /Inventory K 1,161 1,552/)
+  assert.match(bothContent, /Total current assets 32,908 29,118/)
+  assert.doesNotMatch(bothContent, /Total liabilities/)
+  assert.doesNotMatch(bothContent, /stockholders equity/)
+
+  const onlyInv = makeDoc('Inventories', 'Total Acme stockholders equity')
+  const invView = focus(onlyInv, 'Acme 2023 inventory', view(onlyInv))
+  const invContent = onlyInv.views.get(invView.outline[0].slice_id).content
+  assert.match(invContent, /Inventories K 1,161 1,552/)
+  assert.doesNotMatch(invContent, /stockholders equity/)
+
+  const totalAssets = makeDoc()
+  const taView = focus(totalAssets, 'Acme 2023 total assets', view(totalAssets))
+  const taContent = totalAssets.views.get(taView.outline[0].slice_id).content
+  assert.match(taContent, /Total assets 135,241 127,243/)
 })
